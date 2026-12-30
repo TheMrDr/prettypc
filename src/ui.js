@@ -259,6 +259,7 @@ export class UI {
       b.addEventListener('click', () => this.togglePanel(b.dataset.collapse)),
     );
     document.querySelectorAll('[data-clean]').forEach((b) => b.addEventListener('click', () => this.toggleClean()));
+    document.querySelectorAll('[data-simple]').forEach((b) => b.addEventListener('click', () => this.toggleSimple()));
     this.loadLayout();
     // On narrow windows the CPU panel stops above the receipt (see the CSS), so it needs to know
     // how tall the receipt is right now (it grows and collapses).
@@ -279,11 +280,32 @@ export class UI {
     this.saveLayout();
   }
 
+  // The simple view fades the housekeeping (see story.js), leaves routine packets out of the
+  // list, and tells the tours in plain words. It is on until the reader asks for everything.
+  setSimple(on) {
+    this.simple = on;
+    this.shownPackets = null; // list them again, in the new way
+    document.body.classList.toggle('simple', on);
+    for (const b of document.querySelectorAll('[data-simple]')) {
+      b.textContent = on ? 'Show everything' : 'Simple view';
+      b.title = on
+        ? 'Alt+A: bring back every wire at full brightness, every packet, and the full technical detail'
+        : 'Alt+A: fade the housekeeping (acknowledgments, "anything new?", RAM refresh, the clock) so the story stands out';
+    }
+    if (this.onSimple) this.onSimple();
+  }
+
+  toggleSimple() {
+    this.setSimple(!this.simple);
+    this.saveLayout();
+  }
+
   saveLayout() {
     const layout = {
       collapsed: [...document.querySelectorAll('.panel.collapsed')].map((p) => p.id),
       clean: document.body.classList.contains('clean'),
       hideCpu: document.body.classList.contains('hide-cpu'),
+      everything: !this.simple,
     };
     try {
       localStorage.setItem('prettypc.layout', JSON.stringify(layout));
@@ -299,6 +321,7 @@ export class UI {
     } catch {
       layout = null;
     }
+    this.setSimple(!(layout && layout.everything));
     if (!layout) {
       // First visit: the open color key would cover the controls on a short window, so it starts
       // collapsed there (a click on + opens it).
@@ -891,7 +914,9 @@ export class UI {
     this.shownPackets = packets;
     const box = $('#narr-packets');
     box.textContent = '';
-    for (const p of packets) {
+    const shown = this.simple ? packets.filter((p) => !p.routine) : packets;
+    const left = packets.length - shown.length;
+    for (const p of shown) {
       const { say, parts } = explainPacket(p);
       const row = document.createElement('div');
       row.className = 'pk';
@@ -911,6 +936,13 @@ export class UI {
       }
       row.append(s, f);
       box.appendChild(row);
+    }
+    if (left) {
+      const note = document.createElement('div');
+      note.className = 'pk-left';
+      note.textContent = `${shown.length ? '+ ' : ''}${left} routine ${left === 1 ? 'message' : 'messages'}`;
+      note.title = 'Confirmations, "anything new?" questions, and RAM refresh. "Show everything" lists them.';
+      box.appendChild(note);
     }
   }
 

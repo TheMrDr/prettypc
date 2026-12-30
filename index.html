@@ -91,6 +91,9 @@
     .pk { margin-top: 5px; }
     .pk-say { color: #e4d7f5; font-size: 12.5px; }
     .pk-fields { display: flex; flex-wrap: wrap; gap: 3px 6px; margin-top: 2px; font: 11px var(--mono); color: #8d7aa8; }
+    body.simple .pk-fields, body.simple #narr-inside { display: none; }
+    body.simple #narr-packets:not(:empty)::before { content: 'On the wire'; }
+    .pk-left { margin-top: 5px; color: var(--dim); font-size: 12px; cursor: help; }
     .pk-fields .term { border-bottom: 1px dotted #8d7aa8; cursor: help; }
     .phase { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
     .phase .bar { flex: 1; height: 4px; background: rgba(255, 255, 255, 0.08); border-radius: 2px; overflow: hidden; }
@@ -142,15 +145,31 @@
       white-space: nowrap; }
     #help b { color: var(--text); font-weight: 600; }
 
-    #tour { display: none; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(620px, calc(100vw - 32px));
+    #tour { display: none; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(680px, calc(100vw - 32px));
       padding: 14px 18px; border-color: rgba(214, 92, 255, 0.55); box-shadow: 0 0 30px rgba(214, 92, 255, 0.18); }
     body.touring #tour { display: block; }
     body.touring #help, body.touring #legend { display: none; }
+    /* A tour in the simple view has one narrator: the panels that tell the same story their own
+       way step aside until it ends. */
+    body.simple.touring #receipt, body.simple.touring #cpu { display: none; }
     body.reading #help, body.reading #legend, body.reading #receipt { display: none; }
     @media (max-width: 1099px) { body.reading:not(.hide-cpu) #cpu { bottom: 16px; } }
-    .tour-head { display: flex; align-items: center; justify-content: space-between; }
+    .tour-head { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+    /* The "you are here" trail: every stop of the tour, with the current one lit. */
+    #tour-trail { display: flex; flex-wrap: wrap; gap: 4px 0; margin: 8px 0 0 -8px; padding: 0; list-style: none; font-size: 12px; color: var(--dim); }
+    #tour-trail li { padding: 1px 8px; border: 1px solid transparent; border-radius: 10px; }
+    #tour-trail li:not(:last-child) { margin-right: 14px; position: relative; }
+    #tour-trail li:not(:last-child)::after { content: '›'; position: absolute; right: -12px; color: var(--dim); font-weight: 400; }
+    #tour-trail li.done { color: var(--lime); }
+    #tour-trail li.here { color: #fff; font-weight: 600; border-color: var(--magenta); background: rgba(214, 92, 255, 0.28); }
+    #tour-did { margin-top: 8px; font-size: 13px; color: var(--dim); }
+    #tour-did:empty { display: none; }
+    #tour-back { display: none; margin-top: 10px; }
+    body.strayed #tour-back { display: inline-block; }
+    body.simple #tour-detail { font: 15px/1.45 'Segoe UI', system-ui, sans-serif; }
     #tour-step { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--magenta); }
     #tour-skip { font-size: 12px; padding: 3px 10px; }
+    .tour-head button, .tour-opt { white-space: nowrap; }
     #tour-title { font-size: 19px; font-weight: 600; color: #fff; margin-top: 4px; }
     #tour-text { margin-top: 6px; color: var(--text); }
     #tour-detail { margin-top: 8px; color: var(--lime); font: 13px var(--mono); min-height: 1.3em; }
@@ -201,6 +220,9 @@
       #cpu { top: auto; left: 16px; width: auto; }
       .cpu-detail, #btn-panel { display: none !important; }
       #narrator { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+      /* On a phone, a tour needs the whole screen: "End tour" brings the panels back. */
+      body.touring #controls, body.touring #cpu, body.touring #receipt { display: none; }
+      .tour-head .ph-btns { flex-wrap: wrap; }
     }
   </style>
   <script type="importmap">
@@ -225,8 +247,9 @@
     </div>
     <div class="pbody">
     <div class="sub">A computer you can watch think.</div>
-    <div class="row"><button id="btn-power" class="power" title="Alt+O: the power button">⏻  Power on</button></div>
-    <div class="lbl-sm">Clock speed</div>
+    <div class="row"><button id="btn-power" class="power" title="Alt+O: the power button">⏻  Power on</button>
+      <button data-simple>Show everything</button></div>
+    <div class="lbl-sm" style="margin-top: 10px">Clock speed</div>
     <div id="hz">40 Hz</div>
     <input id="speed" type="range" min="0" max="1000" step="1" aria-label="Clock speed" />
     <div id="hz-note"></div>
@@ -401,14 +424,18 @@
         <label class="tour-opt" title="Freeze the clock at each important moment until you click Continue">
           <input type="checkbox" id="tour-holds" checked /> Pause at each moment
         </label>
+        <button class="mini" data-simple>Show everything</button>
         <button id="tour-skip" class="mini">End tour</button>
       </span>
     </div>
+    <ol id="tour-trail" aria-label="Stops on this tour"></ol>
+    <div id="tour-did"></div>
     <div id="tour-title"></div>
     <div id="tour-text"></div>
     <div id="tour-detail"></div>
+    <button id="tour-back">Take me back to the action</button>
     <div id="tour-hold">
-      <span>Paused so you can read. The right-hand panel shows this tick's packets, decoded.</span>
+      <span>Paused so you can read. Take your time.</span>
       <button id="tour-continue" class="hero">Continue ▸</button>
     </div>
   </section>

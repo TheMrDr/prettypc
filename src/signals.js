@@ -23,6 +23,7 @@ import { PLL_MULT } from './power.js';
 import { toWords } from './usb.js';
 import { spiBits, packBits, SPI_WINDOW } from './spi.js';
 import { MATRIX_ROWS, MATRIX_COLS } from './keylayout.js';
+import { routineLine, routinePacket } from './story.js';
 import { ddrSay, DDR_CMDS, DDR_CMD_LINES, DDR_ADDR_BITS } from './ddr.js';
 
 export const COLORS = {
@@ -38,8 +39,20 @@ export const COLORS = {
 const lines = [];
 const byId = new Map();
 
+// How much of a wire's light is the story rather than housekeeping (see story.js): `focus` runs
+// from 0 to 1, and the simple view fades wires by it.
+function resetFocus(line) {
+  line.routine = false;
+  line.routineAcc = 0;
+  line.storyHit = 0;
+  line.storyPeak = 0;
+  line.storyShare = 1;
+  line.focus = 1;
+}
+
 function def(id, group, name, kind, color, desc) {
   const line = { id, group, name, kind, color, desc, level: 0, act: null, avg: 0, acc: 0, tail: 0, peak: 0, hit: 0, bl: 0.05 };
+  resetFocus(line);
   lines.push(line);
   byId.set(id, line);
 }
@@ -479,6 +492,7 @@ function cycleBrightness(line, a) {
 export class SignalModel {
   constructor() {
     this.lines = lines;
+    this.story = null; // line groups a tour is talking about, which the simple view never fades
     this.reset();
   }
 
@@ -491,6 +505,7 @@ export class SignalModel {
       l.tail = 0;
       l.peak = 0;
       l.hit = 0;
+      resetFocus(l);
     }
     this.samples = 0;
     this.lastPackets = [];
@@ -655,16 +670,24 @@ export class SignalModel {
       }
     }
 
+    for (const p of packets) p.routine = routinePacket(p, packets, ev, this.story);
+
     // Parallel wires not used this cycle are released and fall back to 0.
     for (const l of lines) {
       let a = acts.get(l.id) || null;
       if (!a && l.kind === 'level' && l.level === 1 && !l.hold) a = level(1, 0, 0, 0.3, 0);
       l.act = a;
       if (a && (a.type === 0 || a.type === 3)) l.level = a.new;
-      l.acc += cycleBrightness(l, a);
+      const bright = cycleBrightness(l, a);
+      l.acc += bright;
+      l.routine = routineLine(l, ev, packets, this.story);
+      if (l.routine) l.routineAcc += bright;
       // Peak-hold: a serial link that carried any packet this frame flashes, even if packets
       // are so rare that its average brightness rounds to nothing.
-      if (a && a.type === 1) l.hit = 1;
+      if (a && a.type === 1) {
+        l.hit = 1;
+        if (!l.routine) l.storyHit = 1;
+      }
     }
     this.samples++;
     for (const k in hits) if (hits[k]) this.chipAcc[k] = (this.chipAcc[k] || 0) + 1;
@@ -762,12 +785,16 @@ export class SignalModel {
     for (const l of lines) {
       l.peak = Math.max(l.hit, l.peak * peakDecay);
       l.hit = 0;
+      l.storyPeak = Math.max(l.storyHit, l.storyPeak * peakDecay);
+      l.storyHit = 0;
     }
     if (this.samples > 0) {
       const k = 1 - Math.exp(-dt / 0.12);
       for (const l of lines) {
         l.avg += (l.acc / this.samples - l.avg) * k;
+        l.storyShare = l.acc > 0 ? 1 - l.routineAcc / l.acc : l.routine ? 0 : 1;
         l.acc = 0;
+        l.routineAcc = 0;
       }
       this.chipHits = {};
       for (const key in this.chipAcc) this.chipHits[key] = this.chipAcc[key] / this.samples;
@@ -778,6 +805,19 @@ export class SignalModel {
       // No ticks (switched off): the standby wires just show their level.
       const k = 1 - Math.exp(-dt / 0.12);
       for (const l of lines) if (l.group === 'pwr') l.avg += (l.level - l.avg) * k;
+    }
+  }
+
+  // Called once per rendered frame, after endFrame: ease each wire toward how much of its light
+  // is the story. A rare packet that matters counts in full, however much routine traffic
+  // surrounds it at high speed.
+  easeFocus(dt) {
+    // Quick to light up, slower to step back, so a flash is seen and nothing flickers.
+    const up = 1 - Math.exp(-dt / 0.03);
+    const down = 1 - Math.exp(-dt / 0.12);
+    for (const l of lines) {
+      const target = Math.max(l.storyShare, l.storyPeak);
+      l.focus += (target - l.focus) * (target > l.focus ? up : down);
     }
   }
 

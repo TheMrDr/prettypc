@@ -196,6 +196,7 @@ const traceFragment = /* glsl */ `
   uniform float uOld, uNew, uT0, uTT, uT1, uFrom, uInv, uWrap, uBL;
   uniform float uMid, uT2, uTT2, uFrom2;
   uniform float uPhase, uAvg, uK, uTail, uHover, uSpark, uHas, uStatic;
+  uniform float uGain; // below 1 for housekeeping in the simple view
   varying float vS;
 
   void main() {
@@ -241,8 +242,8 @@ const traceFragment = /* glsl */ `
     }
     float slow = max(v, uTail * 0.45);
     float b = mix(slow, uAvg, uK);
-    vec3 col = uColor * (0.06 + 2.3 * b);
-    col += vec3(1.0, 1.0, 1.0) * spark * 2.2 * (1.0 - uK);
+    vec3 col = uColor * (0.06 + 2.3 * b * uGain);
+    col += vec3(1.0, 1.0, 1.0) * spark * 2.2 * (1.0 - uK) * uGain;
     col += uColor * uHover * 1.2;
     gl_FragColor = vec4(col, 1.0);
   }
@@ -274,6 +275,7 @@ export function traceMaterial(color) {
       uHover: { value: 0 },
       uSpark: { value: 0.05 },
       uHas: { value: 0 },
+      uGain: { value: 1 },
       uStatic: { value: 0 },
       uMid: { value: 0 },
       uT2: { value: 0 },

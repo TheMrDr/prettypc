@@ -18,6 +18,7 @@ import { buildChipsetDie } from './chipset-die.js';
 import { buildPowerParts, POWER_BUTTON } from './power-parts.js';
 
 const TRACE_Y = 0.012;
+const ROUTINE_GAIN = 0.14; // how bright the simple view leaves housekeeping traffic
 const BIT_WORLD = 0.22; // a serial bit's length on wires with no real-world speed (scene units)
 const CARD_Z = 4.5; // graphics card position
 const CARD_FACE = CARD_Z + 0.075;
@@ -627,7 +628,8 @@ export function buildScene(scene) {
   // --- per-frame update ---------------------------------------------------------------------
   // phase: 0..1 position inside the current clock cycle. k: 0 = show single pulses, 1 = show
   // the blurred average. hover: the line or chip under the mouse. dieState: what the die shows.
-  function update({ phase, k, dt, hits, hoverLine, hoverChip, dieState, gpuState, powerState, ssdState, dramState, biosState, chipsetState }) {
+  // simple: 0..1, how far the simple view has faded the housekeeping (see story.js).
+  function update({ simple = 0, phase, k, dt, hits, hoverLine, hoverChip, dieState, gpuState, powerState, ssdState, dramState, biosState, chipsetState }) {
     const tailDecay = Math.exp(-dt / 0.3);
     // Afterglow is per line, not per mesh (a line can have a board trace and a die mirror).
     for (const line of lineSet) line.tail = Math.max(sampleLine(line, 0.5, phase), line.tail * tailDecay);
@@ -644,6 +646,7 @@ export function buildScene(scene) {
       u.uAvg.value = Math.min(1, Math.max(line.avg * gain, line.peak * 0.7));
       u.uTail.value = line.tail * (1 - k);
       u.uHover.value = line === hoverLine ? 1 : 0;
+      u.uGain.value = 1 - simple * (1 - ROUTINE_GAIN) * (1 - line.focus);
     }
     if (die.group.visible && dieState) die.update({ ...dieState, phase, k, hoverId: hoverChip });
     if (gpuDie.group.visible && gpuState) gpuDie.update(gpuState);

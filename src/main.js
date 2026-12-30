@@ -477,26 +477,72 @@ function runAutopilot() {
 }
 
 const sound = new Sound();
+let simpleMix = ui.simple ? 1 : 0; // eases between the simple view (1) and everything (0)
+ui.onSimple = () => showTourText();
+
+// Tour text comes as a plain string, or as [plain words, every detail]; the simple view picks
+// which one to show, and switching views swaps it in place.
+let tourText = '';
+let tourDetail = '';
+let tourSpot = null; // the part the tour last flew to, for "Take me back"
+function showTourText() {
+  const pick = (t) => (Array.isArray(t) ? t[ui.simple ? 0 : 1] : t);
+  document.querySelector('#tour-text').textContent = pick(tourText);
+  document.querySelector('#tour-detail').textContent = pick(tourDetail);
+}
 
 const tourView = {
-  show(n, total, title, text) {
+  // place: { goal, stops, did, story }: what this tour follows, the names of all its stops, what
+  // happened at the stop before this one, and the line groups this step is about.
+  show(n, total, title, text, { goal, stops, did, story }) {
     document.body.classList.add('touring');
-    document.querySelector('#tour-step').textContent = `Step ${n} of ${total}`;
+    document.querySelector('#tour-step').textContent = goal;
+    const trail = document.querySelector('#tour-trail');
+    trail.textContent = '';
+    stops.forEach((name, i) => {
+      const li = document.createElement('li');
+      li.textContent = name;
+      if (i < n - 1) li.className = 'done';
+      if (i === n - 1) {
+        li.className = 'here';
+        li.setAttribute('aria-current', 'step');
+      }
+      trail.appendChild(li);
+    });
+    document.querySelector('#tour-did').textContent = did ? `Just now: ${did}` : '';
     document.querySelector('#tour-title').textContent = title;
-    document.querySelector('#tour-text').textContent = text;
-    document.querySelector('#tour-detail').textContent = '';
+    signals.story = story ? new Set(story) : null;
+    tourText = text;
+    tourDetail = '';
+    showTourText();
   },
   // `hold`: freeze the clock until Continue (if the reader wants that), at the end of this tick,
   // or at `at` (0..1) part way through it, to stop a single transfer in the middle.
-  detail(text, { hold = false, at = 0.999 } = {}) {
-    document.querySelector('#tour-detail').textContent = text;
+  // `minor`: a side note, which the simple view leaves out.
+  detail(text, { hold = false, at = 0.999, minor = false } = {}) {
+    if (minor && ui.simple) return;
+    tourDetail = text;
+    showTourText();
     if (hold && document.querySelector('#tour-holds').checked) sim.holdAt = sim.executed - 1 + at;
   },
   hide() {
     document.body.classList.remove('touring');
+    signals.story = null;
+    tourSpot = null;
     continueTour();
   },
 };
+document.querySelector('#tour-back').addEventListener('click', () => {
+  if (tourSpot) flyToPart(tourSpot);
+});
+
+// Has the reader wandered off from what the tour is showing? Then offer the way back.
+function strayed() {
+  if (!tourSpot || flight) return false;
+  const f = board.focus[tourSpot];
+  const near = f.offset.length();
+  return controls.target.distanceTo(f.target) > near * 0.35 || camera.position.distanceTo(controls.target) > near * 1.8;
+}
 
 function continueTour() {
   sim.holdAt = null;
@@ -516,8 +562,14 @@ const tour = new Tour({
     sim.stepTarget = null;
     setHz(hz);
   },
-  fly: flyToPart,
-  home: () => flyTo(HOME.target, HOME.pos),
+  fly(id) {
+    tourSpot = id;
+    flyToPart(id);
+  },
+  home() {
+    tourSpot = null;
+    flyTo(HOME.target, HOME.pos);
+  },
   pressKey: (ch) => pressKey(ch),
   typeText: (text) => typeText(text),
   power: (on) => setPower(on, { keepTour: true }),
@@ -704,6 +756,7 @@ const SHORTCUTS = {
   KeyQ: () => ui.h.noiseOnLink(),
   KeyW: () => ui.h.toggleTour('boot'),
   KeyV: () => ui.toggleClean(),
+  KeyA: () => ui.toggleSimple(),
   KeyC: () => continueTour(),
 };
 // The explainer about wires is its own small page over this one. #wire in the address opens it.
@@ -862,8 +915,11 @@ function frame(now) {
 
   advance(dt);
   signals.endFrame(dt);
+  signals.easeFocus(dt);
+  simpleMix += ((ui.simple ? 1 : 0) - simpleMix) * (1 - Math.exp(-dt / 0.25));
   tour.onFrame(dt);
   ui.setTour(tour.active ? tour.name : null);
+  document.body.classList.toggle('strayed', tour.active && strayed());
   document.body.classList.toggle('holding', sim.holdAt !== null && sim.t >= sim.holdAt - 1e-6);
   runAutopilot();
 
@@ -882,7 +938,8 @@ function frame(now) {
     const r = ev.route;
     return {
       cpu: ev.flow && ev.flow.sleep ? 0.04 : 1, // asleep: the core goes dark
-      ram: (r && r.dev === 'ram') || ev.dma || ev.dram ? 1 : 0,
+      // (The simple view does not flash the whole stick for a refresh.)
+      ram: (r && r.dev === 'ram') || ev.dma || (ev.dram && !(ui.simple && ev.dram.who === 'refresh' && !ev.dram.beats)) ? 1 : 0,
       chipset: (r && r.link === 'dmi') || ev.dma ? 1 : 0,
       bios: r && r.dev === 'rom' ? 1 : 0,
       ssd: (r && r.dev === 'ssd') || ev.dma ? 1 : 0,
@@ -957,7 +1014,7 @@ function frame(now) {
   const hoverId = hover ? (hover.kind === 'reg' ? `reg.${hover.reg}` : hover.kind === 'chip' ? hover.id : null) : null;
   runPsu(dt, effectiveHz > 0 && sim.holdAt === null);
   const powerState = { power, psu, on: machine.powered, tick: cur ? cur.cycle : 0, running: effectiveHz > 0 && sim.holdAt === null };
-  board.update({ phase, k, dt, hits, hoverLine, hoverChip: hoverId, gpuState, powerState, ssdState: ssdState(), dramState: dramState(cur, slow, phase), biosState: biosState(cur, slow, phase), chipsetState: board.chipsetGroup.visible ? { machine, ev: cur, slow, now, powered: machine.powered } : null, dieState: board.dieGroup.visible ? dieState(cur, slow, phase, now) : null });
+  board.update({ simple: simpleMix, phase, k, dt, hits, hoverLine, hoverChip: hoverId, gpuState, powerState, ssdState: ssdState(), dramState: dramState(cur, slow, phase), biosState: biosState(cur, slow, phase), chipsetState: board.chipsetGroup.visible ? { machine, ev: cur, slow, now, powered: machine.powered } : null, dieState: board.dieGroup.visible ? dieState(cur, slow, phase, now) : null });
 
   // Paint the monitor from the scanned pixels.
   const beam = slow ? sliceInfo(machine.vram, beamSlice) : null;
