@@ -694,7 +694,7 @@ export class UI {
     const dr = ev.dram;
     if (dr && dr.ecc) {
       const r = dr.ecc;
-      const at = hex(0x8000 + (dr.beats ? dr.beats.offset : dr.offset), 4);
+      const at = hex(0x8000 + (r.offset ?? (dr.beats ? dr.beats.offset : dr.offset)), 4);
       if (r.status === 'uncorrectable') {
         return {
           main: `Machine check! RAM byte ${at} has two bad bits. ECC caught it but cannot fix it, so the CPU stops.`,
@@ -702,7 +702,7 @@ export class UI {
         };
       }
       return {
-        main: `ECC fixed a bad bit! RAM byte ${at} read back as ${hex(r.was, 2)}, and its check bits pointed at ${bitName(r)}. The CPU gets ${hex(r.data, 2)}.`,
+        main: `ECC fixed a bad bit! RAM byte ${at} read back as ${hex(r.was, 2)}, and its check bits pointed at ${bitName(r)}${r.bit >= 0 ? ` (RAM chip ${r.bit})` : ''}. The right byte is ${hex(r.data, 2)}.`,
         sub: 'The memory controller recomputed the byte\'s 5 check bits, compared them with the ones the ninth chip sent over the CB wires, and the difference spelled out exactly which bit had flipped. It flips it back and writes the good byte to RAM.',
       };
     }

@@ -251,8 +251,10 @@ const ui = new UI(machine, {
   lookInside6502() {
     flyToPart('m6502die');
   },
+  // Again while already inside a chip: on to the next one, and after the ECC chip back to the first.
   lookInsideRam() {
-    flyToPart('dram');
+    const at = flight && flight.ram !== undefined ? flight.ram : board.ramInside.inView(camera.position, controls.target);
+    flyToRamChip(at < 0 ? 0 : (at + 1) % 9);
   },
   lookInsideSsd() {
     flyToPart('nand');
@@ -279,6 +281,10 @@ const ui = new UI(machine, {
     const hit = machine.cosmicRay(where);
     board.cosmicRay(where, hit.bit);
     ui.cosmicRay(hit);
+    // Already looking inside the RAM: go to the chip that was hit.
+    const chip = Math.min(8, hit.bit);
+    const at = where === 'ram' ? board.ramInside.inView(camera.position, controls.target) : -1;
+    if (at >= 0 && at !== chip) flyToRamChip(chip);
   },
   toggleRefresh() {
     machine.dram.refreshOn = !machine.dram.refreshOn;
@@ -307,6 +313,12 @@ ui.setSpeed(sim.hz, sim.running);
 function flyToPart(id) {
   const f = board.focus[id];
   flyTo(f.target, f.target.clone().add(f.offset));
+}
+
+// RAM chip 0-7 (one per data bit) or 8, the ECC chip.
+function flyToRamChip(i) {
+  flyToPart(i ? `dram${i}` : 'dram');
+  flight.ram = i;
 }
 
 // Run the machine flat out, without drawing, until `done()` is true. Used to skip ahead.
@@ -527,7 +539,7 @@ canvas.addEventListener('pointerup', (e) => {
   // First click on the GPU shows the card; clicking it again from there goes inside the chip.
   else if (info.kind === 'chip' && info.id === 'gpu' && camera.position.distanceTo(board.gpuCenter) < 14) flyToPart('gpuDie');
   else if (info.kind === 'chip' && info.id === 'ssd' && camera.position.distanceTo(board.nandCenter) < 11) flyToPart('nand');
-  else if (info.kind === 'chip' && info.id === 'ram' && camera.position.distanceTo(board.dramCenter) < 22) flyToPart('dram');
+  else if (info.kind === 'chip' && info.ram !== undefined && (info.id === 'dram' || camera.position.distanceTo(board.dramCenter) < 22)) flyToRamChip(info.ram);
   else if (info.kind === 'chip' && info.id === 'chipset' && camera.position.distanceTo(board.chipsetCenter) < 15) flyToPart('chipsetDie');
   else if (info.kind === 'chip' && info.id === 'bios' && camera.position.distanceTo(board.biosCenter) < 9) flyToPart('biosChip');
   else if (info.kind === 'chip' && info.id === 'm6502' && camera.position.distanceTo(m6502.dieCenter) < 12) flyToPart('m6502die');
@@ -718,11 +730,11 @@ function biosState(cur, slow, phase) {
   return { read: now ? { addr: cur.addr, data: cur.data } : lastRomRead, rom: machine.rom, progress, powered: machine.powered };
 }
 
-// What RAM chip 0's capacitors show: their charge right now, and what this tick did to the RAM.
+// What the RAM chips' capacitors show: their charge right now, and what this tick did to the RAM.
 // At full speed each event is shown once, so a refresh flashes instead of sticking.
 let lastDramEvent = null;
 function dramState(cur, slow, phase) {
-  if (!board.dramGroup.visible) return null;
+  if (!board.ramInside.visible()) return null;
   const fresh = cur !== lastDramEvent;
   lastDramEvent = cur;
   const touch = cur && cur.dram && (slow || fresh) ? cur.dram : null;
@@ -805,8 +817,7 @@ function frame(now) {
   board.setGpuReveal(gpuReveal);
   const nandReveal = 1 - smooth(1.6, 3.0, camera.position.distanceTo(board.nandCenter));
   board.setNandReveal(nandReveal);
-  const dramReveal = 1 - smooth(2.3, 3.6, camera.position.distanceTo(board.dramCenter));
-  board.setDramReveal(dramReveal);
+  const dramReveal = board.ramInside.setCamera(camera.position);
   const ssdCtrlReveal = 1 - smooth(3.45, 3.9, camera.position.distanceTo(SSD_CTRL));
   ssdCtrlView.setReveal(ssdCtrlReveal);
   ssdCtrlView.update({ ftl: machine.ftl, ev: cur && cur.ssd ? cur.ssd : null, powered: machine.powered });
@@ -912,4 +923,4 @@ ui.setPower(false);
 requestAnimationFrame(frame);
 
 // Handle for poking at things from the browser console, e.g. prettyPC.machine.cpu.a
-window.prettyPC = { machine, signals, sim, camera, controls, flyTo, tour, THREE, m6502 };
+window.prettyPC = { board, power, machine, signals, sim, camera, controls, flyTo, tour, THREE, m6502 };

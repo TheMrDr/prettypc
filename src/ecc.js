@@ -51,3 +51,23 @@ export function eccDecode(byte, check) {
   if (i < 0) return { data: byte, status: 'corrected', bit: -1, syndrome }; // a check bit flipped
   return { data: byte ^ (1 << i), status: 'corrected', bit: i, syndrome };
 }
+
+// The 13 columns: Hamming positions 1-12, then the overall parity bit. `bit` is 0-7 for a data
+// bit (which is also its RAM chip) or 8-12 for a check bit in the ECC chip.
+export const COLUMNS = Array.from({ length: 13 }, (_, i) => {
+  const pos = i + 1;
+  if (pos === 13) return { pos, bit: 12, name: 'P' };
+  const d = DATA_POS.indexOf(pos);
+  return d >= 0 ? { pos, bit: d, name: `D${d}` } : { pos, bit: 8 + Math.log2(pos), name: `C${Math.log2(pos)}` };
+});
+
+// Work the check through: the value of every column and which checks failed. Check k covers every
+// position whose number has bit k set; the last one covers everything.
+export function workCheck(byte, check) {
+  const bits = COLUMNS.map((c) => (c.bit < 8 ? (byte >> c.bit) & 1 : (check >> (c.bit - 8)) & 1));
+  const covers = [0, 1, 2, 3].map((k) => COLUMNS.map((c) => c.pos <= 12 && !!(c.pos & (1 << k))));
+  covers.push(COLUMNS.map(() => true));
+  const failed = covers.map((row) => row.reduce((p, on, i) => p ^ (on ? bits[i] : 0), 0) === 1);
+  const syndrome = failed.slice(0, 4).reduce((s, f, k) => s | (f ? 1 << k : 0), 0);
+  return { bits, covers, failed, syndrome };
+}

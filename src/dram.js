@@ -59,7 +59,8 @@ export class Dram {
     this.cfactor = new Float32Array(ram.length * CHECK_BITS);
     for (let i = 0; i < this.cfactor.length; i++) this.cfactor[i] = leakFactor(i + 99991);
     this.ecc = false; // a BIOS setting: it survives a reboot
-    this.hits = new Set(); // bytes a cosmic ray flipped that nobody has rewritten since
+    // Bytes a cosmic ray flipped that nobody has rewritten since: offset -> which of its 13 bits.
+    this.hits = new Map();
     this.reset(0);
   }
 
@@ -76,6 +77,9 @@ export class Dram {
     this.corrected = 0; // bad bits ECC fixed since power-on
     this.uncorrectable = 0;
     this.hits.clear();
+    this.lastCheck = null; // the last byte ECC checked, for the ECC panel (ecc-view.js)
+    this.lastFault = null; // the last one that came out wrong
+    this.checks = 0;
     this.touch = null; // what happened to the RAM this tick
     if (this.ecc) this.initEcc();
   }
@@ -106,12 +110,14 @@ export class Dram {
   load(offset) {
     const v = this.ram[offset];
     if (!this.ecc) {
-      if (this.hits.has(offset) && this.touch) this.touch.silent = true; // a flipped bit, believed
+      if (this.hits.get(offset) & 0xff && this.touch) this.touch.silent = true; // a flipped bit, believed
       return v;
     }
     if (this.touch) this.touch.check = this.check[offset];
     const r = eccDecode(v, this.check[offset]);
+    this.lastCheck = { offset, was: v, check: this.check[offset], result: r, n: ++this.checks };
     if (r.status === 'ok') return v;
+    this.lastFault = this.lastCheck;
     if (this.touch) this.touch.ecc = { ...r, was: v };
     if (r.status === 'uncorrectable') {
       this.uncorrectable++;
@@ -129,7 +135,9 @@ export class Dram {
   zap(offset, bit) {
     if (bit < 8) this.ram[offset] ^= 1 << bit;
     else this.check[offset] ^= 1 << (bit - 8);
-    this.hits.add(offset);
+    const mask = (this.hits.get(offset) || 0) ^ (1 << bit);
+    if (mask) this.hits.set(offset, mask);
+    else this.hits.delete(offset); // the same bit twice: back where it started
   }
 
   // How full one cell's capacitor is, 0..1. A 0 bit is an empty capacitor.
@@ -137,6 +145,13 @@ export class Dram {
     const i = row * DRAM_COLS + col;
     if (!((this.ram[i] >> bit) & 1)) return 0;
     return Math.exp(-(now - this.restored[row]) / (RETENTION * this.factor[i * 8 + bit]));
+  }
+
+  // The same for one of the ECC chip's cells (check bit 0-4). With ECC off nothing is stored there.
+  checkCharge(row, col, bit, now) {
+    const i = row * DRAM_COLS + col;
+    if (!this.ecc || !((this.check[i] >> bit) & 1)) return 0;
+    return Math.exp(-(now - this.restored[row]) / (RETENTION * this.cfactor[i * CHECK_BITS + bit]));
   }
 
   // Open a row: the sense amps read every cell and write it back at full charge. Cells that leaked

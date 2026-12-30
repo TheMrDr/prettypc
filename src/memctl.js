@@ -186,7 +186,9 @@ export class MemoryController {
         req.ready = true;
         const n = this.note();
         n.beats = { dir: 'read', who: req.who, index: 0, bytes: [notes[0].value, notes[1].value], checks: [notes[0].check, notes[1].check], ...base };
-        if (notes[0].ecc) n.ecc = notes[0].ecc;
+        // Every byte of the burst is checked, not just the one the CPU asked for.
+        const bad = notes.findIndex((x) => x.ecc);
+        if (bad >= 0) n.ecc = { ...notes[bad].ecc, offset: order[bad] };
         if (notes[0].silent) n.silent = true;
       });
       this.at(dataAt + 1, () => {

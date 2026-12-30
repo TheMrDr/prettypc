@@ -12,7 +12,7 @@ import { PAD_CODES } from './usb.js';
 import { buildKeyboard } from './keyboard3d.js';
 import { KEYS, MATRIX_ROWS, MATRIX_COLS, U, WIDTH, DEPTH, keyCenter, rowZ } from './keylayout.js';
 import { buildSsdCells } from './ssd-cells.js';
-import { buildDramCells } from './dram-cells.js';
+import { buildRamInside } from './dram-cells.js';
 import { buildBiosCells } from './bios-cells.js';
 import { buildChipsetDie } from './chipset-die.js';
 import { buildPowerParts, POWER_BUTTON } from './power-parts.js';
@@ -193,9 +193,13 @@ export function buildScene(scene) {
     title: 'RAM stick (DIMM)',
     text: 'Working memory: 1 KB here, about 16 million times less than a typical PC. Each of the first 8 chips stores one bit of every byte, which is how old 30-pin memory sticks worked too. The ninth chip holds ECC check bits: 5 per byte, so a flipped bit can be found and fixed (turn ECC on to use it). The calculator app runs from here once it is opened.',
   }, [stick]);
-  // Inside chip 0 (bit 0 of every byte): its grid of DRAM capacitors (see dram-cells.js).
-  const dramCenter = new THREE.Vector3(DIMM_X - 0.1 - 0.063, 1.95, ramChips[0].position.z);
-  const dramCells = buildDramCells({ scene, pickables, chip: ramChips[0], center: dramCenter });
+  // Inside every chip: its grid of DRAM capacitors (see dram-cells.js). A click has to know which
+  // chip it landed on.
+  [...ramChips, eccChip].forEach((chip, i) => {
+    chip.userData.pick = { ...chip.userData.pick, ram: i };
+  });
+  const ramInside = buildRamInside({ scene, pickables, chips: [...ramChips, eccChip], depth: 0.063, eccLabel });
+  const dramCenter = ramInside.centers[0];
   const ramLabel = label('DDR  ·  1 KB', { width: 3.2, height: 0.4 });
   ramLabel.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
   ramLabel.position.set(7.25, 0.01, -3);
@@ -645,7 +649,7 @@ export function buildScene(scene) {
     if (gpuDie.group.visible && gpuState) gpuDie.update(gpuState);
     if (powerState) powerParts.update({ ...powerState, phase, k, dt });
     if (ssdState) ssdCells.update(ssdState);
-    if (dramState) dramCells.update({ ...dramState, phase, k, dt });
+    if (dramState) ramInside.update({ ...dramState, phase, k, dt });
     if (biosState) biosCells.update(biosState);
     if (chipsetState) chipsetDie.update({ ...chipsetState, dt });
     animateMonitor(dt);
@@ -719,6 +723,14 @@ export function buildScene(scene) {
     rays.push({ beam, spark, age: 0 });
   }
 
+  // Face to face with one RAM chip. The ECC chip is seen from a little farther back and lower, to
+  // fit the panel under it that works through the check.
+  function ramFocus(i) {
+    const c = ramInside.centers[i].clone();
+    if (i === 8) return { target: c.add(new THREE.Vector3(0, -0.42, 0)), offset: new THREE.Vector3(-2.75, 0.2, 0.05) };
+    return { target: c.add(new THREE.Vector3(0, -0.16, 0)), offset: new THREE.Vector3(-2.15, 0.17, 0.05) };
+  }
+
   // Where the camera should go to look at each part.
   const focus = {
     // Close enough that the lid fades away and the die is the whole view.
@@ -750,13 +762,15 @@ export function buildScene(scene) {
     // Close enough that the SSD controller's lid fades to show its flash translation layer.
     ssdCtrl: { target: new THREE.Vector3(5.75, 0.35, 9.85), offset: new THREE.Vector3(0, 2.9, 1.5) },
     // Face to face with RAM chip 0, close enough that its lid fades to show the capacitors.
-    dram: { target: dramCenter.clone().add(new THREE.Vector3(0, -0.16, 0)), offset: new THREE.Vector3(-2.15, 0.17, 0.05) },
+    dram: ramFocus(0),
     keyboard: { target: new THREE.Vector3(0.5, 0, 16.4), offset: new THREE.Vector3(0, 22, 18) },
     // Close enough that the keycaps fade to show the key matrix (the main block of keys).
     kbdInside: { target: new THREE.Vector3(0.5, -0.2, 15.6), offset: new THREE.Vector3(0, 21.5, 7.5) },
     monitor: { target: new THREE.Vector3(1.5, 8.0, -18), offset: new THREE.Vector3(0, 2, 27) },
   };
 
+  for (let i = 1; i < 9; i++) focus[`dram${i}`] = ramFocus(i);
+
   const lineSet = new Set(traces.map((t) => t.line));
-  return { pickables, traces, chips, keyboard, update, drawScreen, pressVisual, focus, setReveal, setGpuReveal, dieGroup: die.group, gpuDieGroup: gpuDie.group, aluCenter, gpuCenter, pressPower: powerParts.press, setMonitor, nandCenter, setNandReveal: ssdCells.setReveal, nandGroup: ssdCells.group, dramCenter, setDramReveal: dramCells.setReveal, dramGroup: dramCells.group, biosCenter, setBiosReveal, biosGroup: biosCells.group, chipsetCenter, setChipsetReveal, chipsetGroup: chipsetDie.group, keyboardCenter: KB.clone(), ssdCtrlChip: ssdCtrl, cosmicRay };
+  return { pickables, traces, chips, keyboard, update, drawScreen, pressVisual, focus, setReveal, setGpuReveal, dieGroup: die.group, gpuDieGroup: gpuDie.group, aluCenter, gpuCenter, pressPower: powerParts.press, setMonitor, nandCenter, setNandReveal: ssdCells.setReveal, nandGroup: ssdCells.group, dramCenter, ramInside, biosCenter, setBiosReveal, biosGroup: biosCells.group, chipsetCenter, setChipsetReveal, chipsetGroup: chipsetDie.group, keyboardCenter: KB.clone(), ssdCtrlChip: ssdCtrl, cosmicRay };
 }

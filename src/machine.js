@@ -201,6 +201,7 @@ export class Machine {
   // instead of running on with data it knows is wrong.
   checkMemory(addr, t) {
     if (!t || !t.ecc || t.ecc.status !== 'uncorrectable') return;
+    if (t.ecc.offset !== undefined) addr = RAM_START + t.ecc.offset; // another byte of the same burst
     this.mce = { addr, cycle: this.cycle };
     const at = '$' + addr.toString(16).toUpperCase();
     this.cpu.stop(`Machine check: RAM byte ${at} has two bad bits. ECC caught it but cannot fix it, so the CPU stops rather than run on bad data. Reboot to recover.`);
