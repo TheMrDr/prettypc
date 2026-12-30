@@ -149,6 +149,7 @@ export function buildPowerParts({ scene, pickables }) {
     m.position.set(x, h / 2, z);
     scene.add(m);
     pick(m, 'psu', title, text);
+    m.userData.apart = true; // it belongs to the PSU, but it sits on the board
   };
   connector(1.4, 0.6, 0.8, -10.4, -9.4, '8-pin CPU power (EPS 12 V)', 'Carries 12 V from the PSU straight to the VRM, which turns it into the CPU\'s 1 V. This cable glows with the CPU\'s power draw.');
   connector(0.8, 0.7, 3.0, -14.3, -4.5, '24-pin ATX power', 'Power for everything else on the board: chipset, RAM, slots, and the POWER GOOD signal back from the PSU. Glows with the rest of the board\'s power draw.');

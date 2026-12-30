@@ -167,10 +167,11 @@ export function buildVrmInside({ scene, pickables, parts, at }) {
     nsRate = dt > 0 ? nsRate + (ran / dt - nsRate) * Math.min(1, dt * 6) : 0;
   }
 
-  function setCamera(p) {
+  // zoom: how much farther back than usual a tour is holding each view, to fit a small window.
+  function setCamera(p, zoom = {}) {
     level = {
-      phase: 1 - smooth(7.3, 8.0, p.distanceTo(center)),
-      fet: 1 - smooth(2.1, 3.0, p.distanceTo(fetCenter)),
+      phase: 1 - smooth(7.3, 8.0, p.distanceTo(center) / (zoom.phase || 1)),
+      fet: 1 - smooth(2.1, 3.0, p.distanceTo(fetCenter) / (zoom.fet || 1)),
     };
     group.visible = level.phase > 0.02;
     for (const [m, r, least] of [[parts.choke, level.phase, 0.1], [parts.high, level.fet, 0], [parts.low, level.fet, 0]]) {

@@ -324,26 +324,36 @@ const ENDS = {
 // One PCIe-style transaction on a link. Reads: a Memory Read request goes out (TX), and a
 // Completion with Data comes back (RX). Writes: a Memory Write goes out and an ACK comes back.
 // [t0, t1] is the slice of the tick the transaction gets. Returns the packets, described.
+// The chipset only passes things on, so on its link the request is over before the trip beyond it
+// starts (0.3 of a tick in), and the reply waits until that trip is done (0.68 at the latest).
+const TIMES = {
+  dmi: { read: [0.28, 0.7], write: [0.28, 0.34], cfg: [0.28, 0.7] },
+  other: { read: [0.42, 0.5], write: [0.6, 0.65], cfg: [0.45, 0.52] },
+};
+
 function pcieTransaction(acts, group, lanes, ev, bus, dev, t0, t1, cfgType = 0) {
   const { seq, tag, rseq } = ev.pcie;
   if (ev.cfg) return cfgTransaction(acts, group, lanes, ev, t0, t1, cfgType);
   const data = ev.data;
   const span = t1 - t0;
   const [near, far, link] = ENDS[group];
-  const tx = { link, lanes, dir: 'TX', from: near, to: far, dev };
-  const rx = { link, lanes, dir: 'RX', from: far, to: near, dev };
+  const read = ev.kind === 'read';
+  const [over, back] = (TIMES[group] || TIMES.other)[read ? 'read' : 'write'];
+  // `t`: when each packet is on the wire, as part of the tick.
+  const tx = { link, lanes, dir: 'TX', from: near, to: far, dev, t: [t0, t0 + span * over] };
+  const rx = { link, lanes, dir: 'RX', from: far, to: near, dev, t: [t0 + span * back, t1] };
   if (ev.pcie.replay && ev.pcie.replay.link === group) return replayTransaction(acts, group, lanes, ev, bus, dev, t0, t1, tx, rx);
-  if (ev.kind === 'read') {
+  if (read) {
     const req = tlp('MRd', { seq, tag, bus });
     const cpl = tlp('CplD', { seq: rseq, tag, bus, data });
-    sendBytes(acts, group, 'tx', lanes, req.bytes, t0, t0 + span * 0.42, 0);
-    sendBytes(acts, group, 'rx', lanes, cpl.bytes, t0 + span * 0.5, t1, 1);
+    sendBytes(acts, group, 'tx', lanes, req.bytes, ...tx.t, 0);
+    sendBytes(acts, group, 'rx', lanes, cpl.bytes, ...rx.t, 1);
     return [{ ...tx, ...req.info }, { ...rx, ...cpl.info }];
   }
   const req = tlp('MWr', { seq, tag, bus, data });
   const ack = ackDllp(seq);
-  sendBytes(acts, group, 'tx', lanes, req.bytes, t0, t0 + span * 0.6, 0);
-  sendBytes(acts, group, 'rx', lanes, ack.bytes, t0 + span * 0.65, t1, 1);
+  sendBytes(acts, group, 'tx', lanes, req.bytes, ...tx.t, 0);
+  sendBytes(acts, group, 'rx', lanes, ack.bytes, ...rx.t, 1);
   return [{ ...tx, ...req.info }, { ...rx, ...ack.info }];
 }
 
@@ -358,11 +368,14 @@ function cfgTransaction(acts, group, lanes, ev, t0, t1, type) {
   const read = c.kind === 'read';
   const req = tlp(`Cfg${read ? 'Rd' : 'Wr'}${type}`, { seq, tag, bus: c.reg, dev: c.slot, data: ev.data });
   const cpl = read ? tlp('CplD', { seq: rseq, tag, bus: c.reg, data: ev.data }) : tlp('Cpl', { seq: rseq, tag, bus: c.reg });
-  sendBytes(acts, group, 'tx', lanes, req.bytes, t0, t0 + span * 0.45, 0);
-  sendBytes(acts, group, 'rx', lanes, cpl.bytes, t0 + span * 0.52, t1, 1);
+  const [over, back] = (TIMES[group] || TIMES.other).cfg;
+  const out = [t0, t0 + span * over];
+  const home = [t0 + span * back, t1];
+  sendBytes(acts, group, 'tx', lanes, req.bytes, ...out, 0);
+  sendBytes(acts, group, 'rx', lanes, cpl.bytes, ...home, 1);
   return [
-    { link, lanes, dir: 'TX', from: near, to: far, dev: 'cfg', ...req.info, device: c.device },
-    { link, lanes, dir: 'RX', from: far, to: near, dev: 'cfg', ...cpl.info, device: c.device },
+    { link, lanes, dir: 'TX', from: near, to: far, dev: 'cfg', t: out, ...req.info, device: c.device },
+    { link, lanes, dir: 'RX', from: far, to: near, dev: 'cfg', t: home, ...cpl.info, device: c.device },
   ];
 }
 
@@ -390,10 +403,10 @@ function replayTransaction(acts, group, lanes, ev, bus, dev, t0, t1, tx, rx) {
     sendLane(acts, group, 'rx', i, [...back1[i], ...back2[i]], t0 + span * 0.22, t1, 1);
   }
   return [
-    { ...tx, ...req.info, bad: true, badLane: l },
-    { ...rx, ...nak.info },
-    { ...tx, ...req.info, replay: true },
-    { ...rx, ...reply.info },
+    { ...tx, ...req.info, bad: true, badLane: l, t: [t0, t0 + span * 0.3] },
+    { ...rx, ...nak.info, t: [t0 + span * 0.3, t0 + span * 0.45] },
+    { ...tx, ...req.info, replay: true, t: [t0 + span * 0.45, t0 + span * 0.75] },
+    { ...rx, ...reply.info, t: [t0 + span * 0.75, t1] },
   ];
 }
 
@@ -446,8 +459,8 @@ function upstreamRead(acts, group, lanes, seq, bus, data, upAt, downAt) {
   sendBytes(acts, group, 'rx', lanes, req.bytes, upAt[0], upAt[1], 1);
   sendBytes(acts, group, 'tx', lanes, cpl.bytes, downAt[0], downAt[1], 0);
   return [
-    { link, lanes, dir: 'RX', from: far, to: near, dev: 'ram', ...req.info },
-    { link, lanes, dir: 'TX', from: near, to: far, dev: 'ram', ...cpl.info },
+    { link, lanes, dir: 'RX', from: far, to: near, dev: 'ram', t: upAt, ...req.info },
+    { link, lanes, dir: 'TX', from: near, to: far, dev: 'ram', t: downAt, ...cpl.info },
   ];
 }
 
@@ -462,8 +475,8 @@ function upstreamWrite(acts, group, lanes, seq, bus, data, t0, t1) {
   sendBytes(acts, group, 'rx', lanes, req.bytes, t0, t0 + span * 0.7, 1);
   sendBytes(acts, group, 'tx', lanes, ack.bytes, t0 + span * 0.72, t1, 0);
   return [
-    { link, lanes, dir: 'RX', from: far, to: near, dev: 'ram', ...req.info },
-    { link, lanes, dir: 'TX', from: near, to: far, dev: 'ram', ...ack.info },
+    { link, lanes, dir: 'RX', from: far, to: near, dev: 'ram', t: [t0, t0 + span * 0.7], ...req.info },
+    { link, lanes, dir: 'TX', from: near, to: far, dev: 'ram', t: [t0 + span * 0.72, t1], ...ack.info },
   ];
 }
 
@@ -551,7 +564,7 @@ export class SignalModel {
         acts.set('spi.sck', serial([0x55555555, 0x55555555, 0x5555, 0], 80, w.t0, w.t1, 0));
         acts.set('spi.mosi', serial(packBits(mosi), 32, w.t0, w.split, 0));
         acts.set('spi.miso', serial(packBits(miso), 8, w.split, w.t1, 1));
-        packets.push({ proto: 'spi', link: 'SPI', addr: ev.addr, data: ev.data });
+        packets.push({ proto: 'spi', link: 'SPI', t: [w.t0, w.split, w.t1], addr: ev.addr, data: ev.data });
       } else if (r.dev === 'ssd' || r.dev === 'cfgdata') {
         hits.ssd = true;
         // The chipset passes the request on to the SSD over its own PCIe lanes.
@@ -590,7 +603,7 @@ export class SignalModel {
       acts.set('usb.dn', serial(packet.dn, packet.n, board[0], board[1], dir));
       acts.set('usb.cable', serial(packet.dp, packet.n, cable[0], cable[1], dir));
       if (!toDevice) hits.keyboard = true;
-      packets.push({ ...packet.info, link: 'USB', dir: toDevice ? 'out' : 'in', from: toDevice ? 'chipset' : 'keyboard', to: toDevice ? 'keyboard' : 'chipset', say: ev.usb.say });
+      packets.push({ ...packet.info, link: 'USB', t: [0, 0.98], dir: toDevice ? 'out' : 'in', from: toDevice ? 'chipset' : 'keyboard', to: toDevice ? 'keyboard' : 'chipset', say: ev.usb.say });
     }
 
     // DMA: the SSD writes a byte of the app into RAM by itself. SSD -> chipset (NVMe), chipset ->

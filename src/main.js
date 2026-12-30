@@ -22,6 +22,7 @@ import { Sound } from './audio.js';
 import { Scanout, sliceInfo, SLICES_PER_TICK } from './gpu.js';
 import { PowerModel, POWER_UP, STAGE, PLL_MULT } from './power.js';
 import { PAD_KEYS, CODE_TO_USAGE, SHIFT, keyForChar } from './usb.js';
+import { fitShot, talking, PART_NAMES } from './framing.js';
 import { buildWireView } from './wire-view.js';
 import { Psu, DT_MS, holdUp } from './psu.js';
 import { autopilotKey, snakeHead } from './autopilot.js';
@@ -37,8 +38,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x02060a);
-scene.fog = new THREE.Fog(0x02060a, 60, 140);
+scene.background = new THREE.Color(0x050d14);
+scene.fog = new THREE.Fog(0x050d14, 60, 140);
 
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.03, 400);
 const HOME = { pos: new THREE.Vector3(-6, 27, 45), target: new THREE.Vector3(0, 4.2, 0.5) };
@@ -52,17 +53,18 @@ controls.maxPolarAngle = Math.PI * 0.49;
 controls.minDistance = 0.5;
 controls.maxDistance = 90;
 
-scene.add(new THREE.HemisphereLight(0x8fb8d8, 0x0a0f14, 0.55));
-const key = new THREE.DirectionalLight(0xffffff, 1.1);
+scene.add(new THREE.HemisphereLight(0xa4c8e4, 0x1c2834, 4.4));
+const key = new THREE.DirectionalLight(0xffffff, 4);
 key.position.set(12, 30, 18);
 scene.add(key);
-const rim = new THREE.DirectionalLight(0x3fa9ff, 0.5);
+const rim = new THREE.DirectionalLight(0x3fa9ff, 1.4);
 rim.position.set(-20, 10, -20);
 scene.add(rim);
 
+const BLOOM = { strength: 0.5, threshold: 0.5 };
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.75, 0.45, 0.42);
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), BLOOM.strength, 0.4, BLOOM.threshold);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -434,7 +436,7 @@ function runPsu(dt, running) {
     // The board watches POWER GOOD. The moment it drops, everything goes into reset.
     if (!psu.plugged && machine.powered && !psu.good) {
       const lasted = psu.unpluggedFor;
-      setPower(false);
+      setPower(false, { keepTour: tour.name === 'power' }); // that tour pulls the plug on purpose
       psu.on = false;
       if (!psu.dying) ui.notice('Unplugged before the PSU had finished starting. POWER GOOD never came up, so the PC never really got going.', 'bad');
       else ui.notice(`The capacitor lasted ${lasted.toFixed(1)} ms. Then the PSU dropped POWER GOOD, and the board reset the CPU while its supply was still clean. Anything not saved to the SSD is gone.`, 'bad');
@@ -478,13 +480,16 @@ function runAutopilot() {
 
 const sound = new Sound();
 let simpleMix = ui.simple ? 1 : 0; // eases between the simple view (1) and everything (0)
-ui.onSimple = () => showTourText();
+ui.onSimple = () => {
+  showTourText();
+  reframe(); // the panels changed
+};
 
 // Tour text comes as a plain string, or as [plain words, every detail]; the simple view picks
 // which one to show, and switching views swaps it in place.
 let tourText = '';
 let tourDetail = '';
-let tourSpot = null; // the part the tour last flew to, for "Take me back"
+let tourSpot = null; // where the tour last flew to, for "Take me back": { ids, target, offset }
 function showTourText() {
   const pick = (t) => (Array.isArray(t) ? t[ui.simple ? 0 : 1] : t);
   document.querySelector('#tour-text').textContent = pick(tourText);
@@ -529,26 +534,123 @@ const tourView = {
     document.body.classList.remove('touring');
     signals.story = null;
     tourSpot = null;
+    showTags([]);
+    document.body.classList.remove('docked');
     continueTour();
   },
 };
 document.querySelector('#tour-back').addEventListener('click', () => {
-  if (tourSpot) flyToPart(tourSpot);
+  if (tourSpot) tourFly(tourSpot.ids);
 });
+
+// Fly to one part, or, given a list, to a shot that holds them all: when parts are talking, you
+// want to see both ends. The camera keeps them clear of the panels.
+const SHOT_FROM = [0.05, 1.45, 1];
+const SHOT_STEEP = [0.12, 2.7, 1]; // over the top of the graphics card, to the lanes behind it
+function tourFly(ids) {
+  const readout = READOUTS.includes(ids);
+  // A readout needs the middle of the screen, so on a wide window the tour's own panel moves over.
+  document.body.classList.toggle('docked', readout && window.innerWidth >= 1100);
+  const shot = Array.isArray(ids) || readout ? sharedShot([].concat(ids), readout ? board.focus[ids].offset.toArray() : null) : board.focus[ids];
+  tourSpot = { ids, target: shot.target, offset: shot.offset };
+  flyTo(shot.target, shot.target.clone().add(shot.offset), 1.3);
+  showTags(Array.isArray(ids) ? ids : []);
+}
+
+// The shot is worked out before the step's text is in. If the tour's panel then grows over what it
+// is showing (it does on a phone), or the window changes shape, frame it again. Never when the
+// panel shrinks, so the camera does not fidget, and never if the reader has moved the camera.
+let roomLeft = 0; // the panel height the current shot allows for
+function reframe() {
+  if (tourSpot && (Array.isArray(tourSpot.ids) || READOUTS.includes(tourSpot.ids)) && !strayed()) tourFly(tourSpot.ids);
+}
+new ResizeObserver(() => {
+  if (!document.body.classList.contains('docked') && document.querySelector('#tour').offsetHeight > roomLeft + 4) reframe();
+}).observe(document.querySelector('#tour'));
+
+// Close-ups with a panel to read. They open up by distance, so when a tour has to hold one from
+// farther back to fit the window, the view is told how much farther.
+const READOUTS = ['psuIn', 'vrmPhase', 'fet'];
+function tourZoom(id) {
+  if (!tourSpot || tourSpot.ids !== id) return 1;
+  return Math.max(1, (tourSpot.offset.length() / board.focus[id].offset.length()) * 1.1);
+}
+
+function sharedShot(ids, from) {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const rect = (sel) => document.querySelector(sel).getBoundingClientRect(); // all zeros while hidden
+  const left = rect('#controls');
+  const right = rect('#cpu');
+  const docked = document.body.classList.contains('docked');
+  const panel = rect('#tour');
+  roomLeft = Math.max(panel.height, 230);
+  // The tour's text grows as it goes, so leave it room.
+  const box = { l: left.width && left.width < W / 2 ? left.right : 0, r: docked ? panel.left : right.width && right.width < W / 2 ? right.left : W, b: docked ? H : H - roomLeft - 16 };
+  const pad = Math.min(48, W * 0.06);
+  const safe = { l: ((box.l + pad) / W) * 2 - 1, r: ((box.r - pad) / W) * 2 - 1, t: 1 - (44 / H) * 2, b: 1 - (Math.max(box.b - 16, H * 0.35) / H) * 2 };
+  const { position, target } = fitShot(ids.flatMap((id) => board.partCorners(id)), { from: from || (ids.includes('gpu') && ids.includes('cpu') ? SHOT_STEEP : SHOT_FROM), fov: camera.fov, aspect: camera.aspect, safe });
+  const t = new THREE.Vector3(...target);
+  return { target: t, offset: new THREE.Vector3(...position).sub(t) };
+}
+
+// Name tags over the parts in a shared shot. The one sending right now is lit, and so is the one
+// it is sending to.
+let tags = [];
+function showTags(ids) {
+  for (const t of tags) t.el.remove();
+  tags = ids.map((id) => {
+    const el = document.createElement('div');
+    el.className = 'tag';
+    const name = document.createElement('b');
+    name.textContent = PART_NAMES[id];
+    const role = document.createElement('span');
+    el.append(name, role);
+    document.querySelector('#tags').appendChild(el);
+    const c = board.partCorners(id);
+    const mid = (i) => (Math.min(...c.map((p) => p[i])) + Math.max(...c.map((p) => p[i]))) / 2;
+    // Over the part's back edge, so the tag stands above it instead of covering it. The regulators
+    // wrap around the CPU's corner, so theirs goes over the row on the left.
+    const at = id === 'vrm' ? new THREE.Vector3(-7.4, 1, -6.2) : new THREE.Vector3(mid(0), Math.max(...c.map((p) => p[1])), Math.min(...c.map((p) => p[2])));
+    return { id, el, role, at };
+  });
+}
+
+const tagSpot = new THREE.Vector3();
+function updateTags(phase, slow) {
+  if (!tags.length) return;
+  const irq = signals.lines.find((l) => l.id === 'irq').act;
+  const roles = slow && machine.powered ? talking(signals.lastPackets, phase, !!irq && irq.old === 0 && irq.new === 1) : {};
+  for (const t of tags) {
+    tagSpot.copy(t.at).project(camera);
+    t.el.style.display = tagSpot.z < 1 ? '' : 'none';
+    t.el.style.transform = `translate(-50%, -100%) translate(${((tagSpot.x + 1) / 2) * window.innerWidth}px, ${((1 - tagSpot.y) / 2) * window.innerHeight - 6}px)`;
+    const role = roles[t.id] || '';
+    if (t.role.textContent !== role) {
+      t.role.textContent = role;
+      t.el.className = `tag ${role}`;
+    }
+  }
+}
 
 // Has the reader wandered off from what the tour is showing? Then offer the way back.
 function strayed() {
   if (!tourSpot || flight) return false;
-  const f = board.focus[tourSpot];
+  const f = tourSpot;
   const near = f.offset.length();
   return controls.target.distanceTo(f.target) > near * 0.35 || camera.position.distanceTo(controls.target) > near * 1.8;
 }
 
+// Continue: let the clock run again, or, on a step that only waits for the reader, move on.
+function clickContinue() {
+  if (tour.waiting) tour.next();
+  else continueTour();
+}
 function continueTour() {
   sim.holdAt = null;
   document.body.classList.remove('holding');
 }
-document.querySelector('#tour-continue').addEventListener('click', continueTour);
+document.querySelector('#tour-continue').addEventListener('click', clickContinue);
 document.querySelector('#tour-holds').addEventListener('change', (e) => {
   if (!e.target.checked) continueTour();
 });
@@ -562,12 +664,14 @@ const tour = new Tour({
     sim.stepTarget = null;
     setHz(hz);
   },
-  fly(id) {
-    tourSpot = id;
-    flyToPart(id);
-  },
+  fly: tourFly,
+  plug: setPlug,
+  supply: () => ({ watts: psu.load, ms: psu.unpluggedFor }),
+  pausing: () => document.querySelector('#tour-holds').checked,
   home() {
     tourSpot = null;
+    showTags([]);
+    document.body.classList.remove('docked');
     flyTo(HOME.target, HOME.pos);
   },
   pressKey: (ch) => pressKey(ch),
@@ -596,8 +700,9 @@ document.querySelector('#tour-skip').addEventListener('click', () => tour.stop()
 
 // --- camera flights ----------------------------------------------------------------------------
 let flight = null;
-function flyTo(target, position) {
+function flyTo(target, position, seconds = 0.9) {
   flight = {
+    seconds,
     fromT: controls.target.clone(),
     fromP: camera.position.clone(),
     toT: target.clone(),
@@ -608,7 +713,7 @@ function flyTo(target, position) {
 
 function updateFlight(dt) {
   if (!flight) return;
-  flight.t = Math.min(1, flight.t + dt / 0.9);
+  flight.t = Math.min(1, flight.t + dt / flight.seconds);
   const e = flight.t < 0.5 ? 4 * flight.t ** 3 : 1 - (-2 * flight.t + 2) ** 3 / 2;
   controls.target.lerpVectors(flight.fromT, flight.toT, e);
   camera.position.lerpVectors(flight.fromP, flight.toP, e);
@@ -757,7 +862,8 @@ const SHORTCUTS = {
   KeyW: () => ui.h.toggleTour('boot'),
   KeyV: () => ui.toggleClean(),
   KeyA: () => ui.toggleSimple(),
-  KeyC: () => continueTour(),
+  KeyC: () => clickContinue(),
+  KeyD: () => ui.h.toggleTour('power'),
 };
 // The explainer about wires is its own small page over this one. #wire in the address opens it.
 const wireView = buildWireView();
@@ -786,6 +892,7 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
+  reframe();
 });
 
 // --- frame loop --------------------------------------------------------------------------------
@@ -919,6 +1026,7 @@ function frame(now) {
   simpleMix += ((ui.simple ? 1 : 0) - simpleMix) * (1 - Math.exp(-dt / 0.25));
   tour.onFrame(dt);
   ui.setTour(tour.active ? tour.name : null);
+  document.body.classList.toggle('waiting', tour.waiting);
   document.body.classList.toggle('strayed', tour.active && strayed());
   document.body.classList.toggle('holding', sim.holdAt !== null && sim.t >= sim.holdAt - 1e-6);
   runAutopilot();
@@ -968,8 +1076,8 @@ function frame(now) {
   const nandReveal = 1 - smooth(1.6, 3.0, camera.position.distanceTo(board.nandCenter));
   board.setNandReveal(nandReveal);
   const dramReveal = board.ramInside.setCamera(camera.position);
-  const vrmReveal = board.vrmInside.setCamera(camera.position);
-  const psuReveal = board.psuInside.setCamera(camera.position);
+  const vrmReveal = board.vrmInside.setCamera(camera.position, { phase: tourZoom('vrmPhase'), fet: tourZoom('fet') });
+  const psuReveal = board.psuInside.setCamera(camera.position, tourZoom('psuIn'));
   const ssdCtrlReveal = 1 - smooth(3.45, 3.9, camera.position.distanceTo(SSD_CTRL));
   ssdCtrlView.setReveal(ssdCtrlReveal);
   ssdCtrlView.update({ ftl: machine.ftl, ev: cur && cur.ssd ? cur.ssd : null, powered: machine.powered });
@@ -989,8 +1097,8 @@ function frame(now) {
   const closeUp = Math.max(gateReveal, gpuReveal * 0.8, nandReveal, dramReveal, m6502Reveal, biosReveal, chipsetReveal * 0.7, kbdReveal * 0.6, ssdCtrlReveal * 0.7, vrmReveal.phase * 0.7, vrmReveal.fet, psuReveal * 0.8);
   // These close-ups come with a panel to read, so the color key and the receipt step aside.
   document.body.classList.toggle('reading', Math.max(vrmReveal.phase, vrmReveal.fet, psuReveal, board.ramInside.eccOpen()) > 0.5);
-  bloom.strength = 0.75 - 0.45 * closeUp;
-  bloom.threshold = 0.42 + 0.25 * closeUp;
+  bloom.strength = BLOOM.strength - 0.28 * closeUp;
+  bloom.threshold = BLOOM.threshold + 0.2 * closeUp;
   // The near clipping plane follows the zoom: tiny when peering at gates, larger out on the
   // board so distant surfaces do not flicker.
   const near = Math.min(0.3, Math.max(0.002, camera.position.distanceTo(controls.target) * 0.02));
@@ -1027,6 +1135,7 @@ function frame(now) {
     board.drawScreen(scanout.pixels, noSignal ? null : beam, { noSignal });
   }
 
+  updateTags(phase, slow);
   ui.frame(now, cur, slow, sim.hz, phase, signals.lastPackets, machine.powered);
   ui.renderReceipt(receipt.current, now);
 

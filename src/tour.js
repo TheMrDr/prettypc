@@ -6,7 +6,14 @@
 // with `tour.after()` (move on once the current tick finishes playing) or `tour.next()` (move on
 // now, for when the camera needs a head start).
 //
-// ctx: { machine, sim, view, setHz, fly(part), home(), pressKey(ch), typeText(text),
+// ctx.fly('cpu') goes in close on one part. ctx.fly(['cpu', 'gpu']) finds a shot that holds them all,
+// with name tags: use it whenever parts are talking to each other, so both ends stay in view.
+//
+// A step with `read: seconds` waits for the reader instead of for the machine: it moves on when
+// they click Continue, with everything still running, or after that many seconds if they turned
+// pauses off. Such a step can set `state.ready = false` until it has shown what it came to show.
+//
+// ctx: { machine, sim, view, setHz, fly(part or parts), home(), plug(in), supply(), pausing(), pressKey(ch), typeText(text),
 //        prepareApp(name), autopilot(on), power(on), phase(), holding(), finish(completed) }
 // view.detail(text, { hold, at }) can freeze the clock part way through a tick (`at`, 0..1), so
 // a tour can stop a single transfer in the middle of its trip.
@@ -62,7 +69,7 @@ function keyTour(tour, ctx) {
       enter: () => {
         ctx.prepareApp('calc');
         ctx.setHz(3);
-        ctx.fly('keyboard');
+        ctx.fly(['keyboard', 'chipset']);
       },
       frame: (s) => {
         if (s.t > 1.6 && !s.pressed) {
@@ -84,7 +91,7 @@ function keyTour(tour, ctx) {
       text: ['The key number is now in the chipset, the board\'s mail room. The CPU is asleep and has no idea. So the chipset taps it on the shoulder, using the yellow wire.', 'The key code sits in a little register inside the chipset. The CPU has no idea: it is asleep (WAI), using almost no power. So the chipset raises the IRQ wire, the yellow trace to the CPU, to wake it up.'],
       enter: () => {
         ctx.setHz(3);
-        ctx.fly('chipset');
+        ctx.fly(['chipset', 'cpu']);
       },
       tick: (s, ev) => {
         if (ev.irq && !s.irqSeen) {
@@ -131,7 +138,7 @@ function keyTour(tour, ctx) {
       text: ['It is a digit, so it belongs on the screen. The CPU sends the "7" to the graphics card in one small packet, split across four lanes. Watch it cross.', 'It is a digit, so it goes on screen. The CPU writes it into the graphics card\'s memory as one PCIe Memory Write packet: framing, sequence number, header, the byte, and a checksum, dealt across four lanes. The GPU answers on the return lanes with an ACK.'],
       enter: () => {
         ctx.setHz(0.7);
-        ctx.fly('gpu');
+        ctx.fly(['cpu', 'gpu']);
       },
       tick: (s, ev) => {
         if (ev.kind === 'write' && ev.route && ev.route.dev === 'vram') {
@@ -168,7 +175,7 @@ function keyTour(tour, ctx) {
       text: '',
       enter: (s) => {
         ctx.setHz(8);
-        ctx.fly('monitor');
+        ctx.fly(['gpu', 'monitor']);
         const n = tour.endCycle - tour.startCycle;
         s.text = [`And there is your 7. All of that took ${n} ticks of the clock. At a real computer's speed that is about ${Math.max(1, Math.round(n / 3))} billionths of a second.`, `The GPU draws the 7 on its next refresh, and there it is. From key press to screen took ${n} clock ticks. At 3 GHz that would be about ${Math.max(1, Math.round(n / 3))} nanoseconds: billionths of a second.`];
       },
@@ -215,7 +222,7 @@ function snakeTour(tour, ctx) {
       enter: (s) => {
         ctx.autopilot(false);
         ctx.setHz(3);
-        ctx.fly('keyboard');
+        ctx.fly(['keyboard', 'chipset']);
         const key = autopilotKey(ctx.machine, { mustTurn: true }) || '8';
         tour.turnKey = key;
         tour.usage = PAD_KEYS[key];
@@ -308,7 +315,7 @@ function snakeTour(tour, ctx) {
       text: ['What is on that square: nothing, food, or the snake itself? The game asks the graphics card, which remembers everything on the screen.', 'Is the new cell empty, food, or snake? The game asks the screen itself. That is a PCIe Memory Read: a request packet goes out on the TX lanes, and the GPU answers with a Completion packet on the RX lanes carrying the character stored there.'],
       enter: () => {
         ctx.setHz(1.5);
-        ctx.fly('gpu');
+        ctx.fly(['cpu', 'gpu']);
       },
       tick: (s, ev) => {
         if (ev.kind === 'read' && ev.route && ev.route.dev === 'vram') {
@@ -362,7 +369,7 @@ function saveTour(tour, ctx) {
         ctx.prepareApp('type');
         ctx.typeText('HELLO\rFROM PRETTY PC');
         ctx.setHz(3);
-        ctx.fly('keyboard');
+        ctx.fly(['keyboard', 'chipset']);
       },
       frame: (s) => {
         if (s.t > 2 && !s.pressed) {
@@ -386,7 +393,7 @@ function saveTour(tour, ctx) {
       text: ['First the CPU collects the text. It asks the graphics card for one letter at a time and copies each into main memory (RAM).', 'The text is on the graphics card, not in RAM. So the CPU reads it back one character at a time: each one is a PCIe Memory Read packet out to the GPU and a Completion packet back. It copies them into RAM at $8200, where the SSD will be able to reach them.'],
       enter: () => {
         ctx.setHz(6);
-        ctx.fly('gpu');
+        ctx.fly(['gpu', 'cpu', 'ram']);
       },
       tick: (s, ev) => {
         if (ev.kind === 'read' && ev.route && ev.route.dev === 'vram' && !s.first) {
@@ -408,7 +415,7 @@ function saveTour(tour, ctx) {
       text: ['The CPU does not do the saving itself. It leaves the SSD a short note: where the text is, how much there is, and where to put it. Then it says "go".', 'The Typewriter asked the kernel to OPEN the file called NOTE and WRITE it. The kernel\'s file system looked NOTE up in its directory: its blocks start at block 39. Now the kernel\'s disk driver writes a few registers in the SSD (each one a DMI Memory Write packet through the chipset): which block, where in RAM, how many blocks, and then "go". The SSD itself knows nothing about files.'],
       enter: () => {
         ctx.setHz(3);
-        ctx.fly('chipset');
+        ctx.fly(['cpu', 'chipset', 'ssd']);
       },
       tick: (s, ev) => {
         if (ev.kind !== 'write') return;
@@ -482,7 +489,7 @@ function saveTour(tour, ctx) {
       text: ['That was the last letter. The SSD tells the chipset, and the chipset wakes the CPU with the yellow wire.', 'The last byte is programmed. The SSD tells the chipset, the chipset raises the IRQ wire, and the CPU wakes up to print the good news.'],
       enter: () => {
         ctx.setHz(3);
-        ctx.fly('cpu');
+        ctx.fly(['ssd', 'chipset', 'cpu']);
       },
       tick: (s, ev) => {
         if (ev.flow && ev.flow.irq && !s.irq) {
@@ -542,23 +549,26 @@ function bootTour(tour, ctx) {
       },
       tick: (s, ev) => {
         if (ev.kind !== 'power') return;
-        if (ev.stage === STAGE.button) ctx.view.detail(['Click! The button does not switch the power itself. It asks the chipset, and the chipset tells the power supply: "Turn on."', 'Click! The switch pulls PWRBTN# low for a moment. It switches no power itself: it only tells the chipset, which answers by pulling PS_ON# low, all the way back to the 24-pin connector: "PSU, switch on."'], { hold: true });
+        if (ev.stage === STAGE.button) {
+          ctx.fly(['powerSwitch', 'psu', 'chipset']);
+          ctx.view.detail(['Click! The button does not switch the power itself. It asks the chipset, and the chipset tells the power supply: "Turn on."', 'Click! The switch pulls PWRBTN# low for a moment. It switches no power itself: it only tells the chipset, which answers by pulling PS_ON# low, all the way back to the 24-pin connector: "PSU, switch on."'], { hold: true });
+        }
         if (ev.stage === STAGE.rails) {
-          ctx.fly('psu');
+          ctx.fly(['psu', 'cpu']);
           ctx.view.detail(['The power supply wakes up and sends power down its cables to the board.', 'The PSU switches on its main outputs: 12 V, 5 V, and 3.3 V, down the 24-pin and 8-pin cables.'], { hold: true });
         }
         if (ev.stage === STAGE.vrm) {
-          ctx.fly('vrm');
+          ctx.fly(['vrm', 'cpu']);
           ctx.view.detail(['12 volts would destroy the CPU, which wants about 1. These parts next to it turn 12 volts into 1.', '12 V reaches the VRM next to the CPU. Its MOSFETs start switching, taking turns, and Vcore ramps up to 1 V.'], { hold: true });
         }
         if (ev.stage === STAGE.pwrok) ctx.view.detail('The PSU raises PWR_OK: every rail is up and steady. The chipset sees it, and only now may the CPU start.', { minor: true });
         if (ev.stage === STAGE.clock) {
-          ctx.fly('clock');
+          ctx.fly(['clock', 'cpu']);
           ctx.view.detail(['A tiny crystal starts to vibrate. This is the heartbeat the whole computer keeps time by.', 'The crystal starts vibrating: the clock\'s first ticks.'], { hold: true });
         }
         if (ev.stage === STAGE.pll) ctx.view.detail('The clock on the board is only 100 MHz. Inside the CPU, a PLL multiplies it by 30, to 3 GHz, and locks onto it. Fast clocks stay inside chips.', { hold: true, minor: true });
         if (ev.stage === STAGE.detect) {
-          ctx.fly('pcieLanes');
+          ctx.fly(['cpu', 'gpu']);
           ctx.view.detail(['Before anything can talk, the chips have to find each other. Each one sends a little nudge down its wires: "Is anyone there?" Someone is.', 'Before the CPU may start, its links must come up. The PCIe devices leave reset (PERST#), and every link trains on its own, with no software involved. First, Detect: each transmitter nudges its lane and times the settle. A receiver at the other end slows it down: someone is there.'], { hold: true });
         }
         if (ev.stage === STAGE.polling) ctx.view.detail(['They start by talking slowly, at a speed every device understands. See how long each bit is on the wire?', 'Polling: TS1 training sets in both directions, at 2.5 GT/s, the speed every PCIe device ever made understands. Look how long the bits are now: 6.4 times longer than they will be at full speed. Each byte goes out as 10 bits (8b/10b) so the receiver can lock onto the transitions; there is no clock wire.'], { hold: true });
@@ -580,7 +590,7 @@ function bootTour(tour, ctx) {
       text: ['A CPU wakes up blank. It knows one thing: where to look for its instructions, in a small chip called the BIOS. Let\'s follow that first question all the way there and back.', 'A CPU wakes up with empty registers. It knows exactly one thing: the BIOS keeps the starting address in its last bytes, at $0FFC (the reset vector). So its very first act is to ask for the byte stored there. Let\'s follow that one question all the way, stopping at each handoff.'],
       enter: () => {
         ctx.setHz(0.12);
-        ctx.fly('chipset');
+        ctx.fly(['cpu', 'chipset']);
       },
       tick: (s, ev) => {
         if (s.addr === undefined && ev.phase === 'vector') {
@@ -595,15 +605,16 @@ function bootTour(tour, ctx) {
         if (!s.stage || ctx.holding()) return;
         if (s.stage === 1 && past(s, 0.28)) {
           s.stage = 2;
-          ctx.fly('biosChip');
-          ctx.view.detail(['Hop 2: the chipset passes the question to the BIOS chip, one bit at a time, over a single wire: "Please read", and then the address.', `Hop 2, chipset → BIOS chip over SPI. Watch the MOSI row fill in, one bit per SPI clock, most significant first: the command 0 0 0 0 0 0 1 1 ($03, READ), then the 24-bit address ${addrBits(s.addr)} ($${s.addr.toString(16).toUpperCase().padStart(6, '0')}).`], { hold: true, at: 0.605 });
+          ctx.fly(['chipset', 'bios']);
+          ctx.view.detail(['Hop 2: the chipset passes the question to the BIOS chip, one bit at a time, over a single wire: "Please read", and then the address.', `Hop 2, chipset → BIOS chip over SPI. The question crosses on MOSI, one bit per SPI clock, most significant first: the command 0 0 0 0 0 0 1 1 ($03, READ), then the 24-bit address ${addrBits(s.addr)} ($${s.addr.toString(16).toUpperCase().padStart(6, '0')}).`], { hold: true, at: 0.605 });
         } else if (s.stage === 2 && past(s, 0.6)) {
           s.stage = 3;
+          ctx.fly('biosChip');
           ctx.view.detail([`Hop 3: inside the BIOS chip. Every little tank is one bit: full means 0, empty means 1. The answer reads ${spaced(s.data)}, and it goes back one bit at a time.`, `Hop 3, inside the chip: the cells of row $${s.addr.toString(16).toUpperCase().padStart(4, '0')} are read. Tall (charged) tanks are 0s, empty ones are 1s, so the byte is ${spaced(s.data)} = $${s.data.toString(16).toUpperCase().padStart(2, '0')}. It shifts out on MISO, in the same order, left to right.`], { hold: true, at: 0.69 });
         } else if (s.stage === 3 && past(s, 0.685)) {
           s.stage = 4;
-          ctx.fly('cpu');
-          ctx.view.detail(['Hop 4: the answer arrives in the CPU. It is half of an address: where to find the first instruction.', `Hop 4, back home: the chipset wraps $${s.data.toString(16).toUpperCase().padStart(2, '0')} in a DMI Completion packet with the same tag as the question, and inside the CPU it lands in the low half of PC, the program counter.`], { hold: true });
+          ctx.fly(['cpu', 'chipset']);
+          ctx.view.detail(['Hop 4: the answer arrives in the CPU. It is half of an address: where to find the first instruction.', `Hop 4, back home: the chipset wraps $${s.data.toString(16).toUpperCase().padStart(2, '0')} in a DMI Completion packet with the same tag as the question, and sends it up the DMI lanes. Inside the CPU it lands in the low half of PC, the program counter.`], { hold: true });
         } else if (s.stage === 4 && past(s, 0.99)) {
           s.stage = 5;
           tour.after();
@@ -687,11 +698,11 @@ function bootTour(tour, ctx) {
         if (!d) return;
         if (d.cmd && d.offset === s.off && d.op === 'write') {
           if (d.cmd === 'PRE') {
-            ctx.fly('ddrBus');
+            ctx.fly(['cpu', 'ram']);
             ctx.view.detail(`Hop 2, on the DDR wires: bank ${d.bank} still has row ${d.prev} open from the BIOS's last RAM access, so first PRECHARGE closes it: CS#, RAS#, and WE# go low, and BA0-BA1 say bank ${d.bank}.`, { hold: true, minor: true });
           }
           if (d.cmd === 'ACT') {
-            ctx.fly('ddrBus');
+            ctx.fly(['cpu', 'ram']);
             ctx.view.detail([`First: "Open row ${d.row}." All the memory chips hear it at once, and each one opens that row, like pulling out a drawer.`, `On the DDR wires: ACTIVATE. CS# and RAS# go low (CAS# and WE# stay high), BA0-BA1 carry the bank (${d.bank}) and A0-A4 the row inside it (${d.row & 7}). Every chip on the RAM stick hears it at the same moment, and that row of cells dumps into bank ${d.bank}'s sense amps.`], { hold: true });
           }
           if (d.cmd === 'WR') {
@@ -723,7 +734,7 @@ function bootTour(tour, ctx) {
         }
         const d = ev.dram;
         if (d && d.cmd && d.offset === s.off && d.op === 'read') {
-          ctx.fly('ddrBus');
+          ctx.fly(['cpu', 'ram']);
           if (d.cmd === 'RD') {
             ctx.view.detail([`"Column ${d.col}, please." The row is${d.hit ? ' still' : ''} open, so this is quick. The CPU waits.`, d.hit
               ? `On the DDR wires: row ${d.row} is still open in bank ${d.bank}'s sense amps from the write, so no PRECHARGE and no ACTIVATE: just READ, a row hit, the fast case. CS# and CAS# go low, WE# stays high, and the column, ${bits5(d.col)}, goes out on A0-A4. Meanwhile the CPU waits.`
@@ -783,15 +794,123 @@ function bootTour(tour, ctx) {
   ];
 }
 
+// Where the power comes from: from the wall, through the power supply and the regulator, down to
+// one transistor, and into the CPU. Then somebody trips over the cord.
+function powerTour(tour, ctx) {
+  return [
+    {
+      title: 'It starts at the wall',
+      stop: 'Wall',
+      did: 'the wall sent power in, swinging back and forth 60 times a second.',
+      text: ['Everything in this computer runs on what comes out of the wall. But the wall does not push electricity one way. It pushes and pulls, back and forth, 60 times a second. A computer needs a smooth, steady push instead.', 'Wall power is alternating current: 120 V on average, swinging between +170 V and -170 V 60 times a second. It crosses zero 120 times a second, and at each crossing no power comes in at all. The chips need steady direct current, so the power supply has work to do.'],
+      read: 12,
+      enter: () => {
+        ctx.prepareApp('snake'); // keep the CPU busy, so there is power to follow
+        ctx.autopilot(true);
+        ctx.setHz(10000);
+        ctx.fly(['plug', 'psu']);
+      },
+    },
+    {
+      title: 'Inside the power supply',
+      stop: 'Power supply',
+      did: 'the power supply turned those swings into a steady 12 volts.',
+      text: ['The lid is off. The power supply straightens out the swings and stores some power in the big can, to cover the gaps between them. Then it chops the power up very fast, so that a small transformer can bring it down to 12 volts. The panel in front shows each stage.', 'The bridge rectifier flips the negative half of each wave, and the PFC stage charges the bulk capacitor to about 390 V. Two MOSFETs chop that into a 100 kHz square wave, the transformer steps it down 8 to 1 with no wire joining its two sides, and the output stage smooths it into 12 V. At 60 Hz the same transformer would weigh as much as a brick.'],
+      read: 16,
+      enter: () => ctx.fly('psuIn'),
+    },
+    {
+      title: 'Across to the board',
+      stop: 'Cable',
+      did: 'the 12 volts crossed to the CPU\'s corner of the board.',
+      text: '',
+      read: 12,
+      enter: (s) => {
+        ctx.fly(['psu', 'vrm', 'cpu']);
+        const w = Math.round(ctx.supply().watts);
+        s.text = [`The 12 volts cross to the board on these cables. Right now the whole PC is using about ${w} watts.`, `The PC is drawing about ${w} W. The CPU's share crosses at 12 V, not 1 V, on purpose: for the same power, 1 V would need 12 times the current, and the heat lost in a cable grows with the square of the current. That would be 144 times the loss.`];
+      },
+    },
+    {
+      title: 'Twelve volts into one',
+      stop: 'Regulator',
+      did: 'a little converter turned 12 volts into 1.',
+      text: ['12 volts would destroy the CPU, which wants about 1. Nine of these little converters share the job, and here is one opened up. A switch flicks the 12 volts on and off very fast, and a coil of wire smooths those bursts into a steady 1 volt.', 'One of the nine phases, a buck converter. Its MOSFETs connect the coil to 12 V for about a twelfth of each cycle and to ground for the rest. A coil resists any sudden change in current, so what comes out is the average, about 1 V with a little ripple. The phases switch in turn, so their ripples mostly cancel.'],
+      read: 14,
+      enter: () => ctx.fly('vrmPhase'),
+    },
+    {
+      title: 'The switch itself',
+      stop: 'Switch',
+      did: 'a transistor did the switching.',
+      text: ['This is that switch, sliced open. It is a transistor. Put charge on its gate, and electrons rush through. Take the charge away, and they stop. A CPU is billions of switches built on the same idea, only far smaller.', 'A slice through the two MOSFETs. Charge on the gate pulls electrons into the silicon beside it, which forms a channel, and current flows. Drain the gate and the channel is gone. The logic gates in the CPU are made of the same kind of device, millions of times smaller in area.'],
+      read: 14,
+      enter: () => ctx.fly('fet'),
+    },
+    {
+      title: 'Into the CPU',
+      stop: 'CPU',
+      did: 'the CPU used the power, and turned it into heat.',
+      text: ['And here is where it goes. This CPU can pull 60 amps at just 1 volt: about as many amps as six toasters. Every wire inside that flips between 0 and 1 takes a tiny sip. Nearly all of it ends up as heat, which is why computers have fans.', 'Each flip charges or drains a tiny capacitance, so power grows with the clock speed and with the square of the voltage. In this model the CPU draws from 0.3 A in deep sleep to 62 A doing math, and it can jump from one to the other in a single tick. The capacitors around the socket cover the gap until the regulator catches up.'],
+      read: 14,
+      enter: () => ctx.fly(['vrm', 'cpu']),
+    },
+    {
+      title: 'Somebody trips over the cord',
+      stop: 'Unplugged',
+      did: 'the PC ran on stored charge for a moment, then stopped.',
+      text: ['Now for the fun part. What happens if the plug comes out while the PC is running?', 'The bulk capacitor still holds a few joules. That is all the PC has once the wall is gone.'],
+      read: 12,
+      enter: (s) => {
+        s.ready = false;
+        ctx.fly(['plug', 'psu']);
+      },
+      frame: (s) => {
+        if (s.t > 3 && !s.pulled) {
+          s.pulled = true;
+          ctx.plug(false);
+          ctx.view.detail(['Yank! Watch the level on the panel: that is the charge in the big can, draining. It is running the whole PC by itself. We have slowed this down a lot.', 'Unplugged. The capacitor alone carries the load, and its voltage falls faster as it empties. Watch for POWER GOOD to drop before the 12 V does.']);
+        }
+        if (s.t > 4 && !s.closer) {
+          s.closer = true;
+          ctx.fly('psuIn');
+        }
+        if (s.pulled && !s.ready) {
+          if (ctx.machine.powered) s.lasted = ctx.supply().ms;
+          else {
+            s.ready = true;
+            s.t = 0; // the reading time starts now
+            const ms = s.lasted.toFixed(0);
+            ctx.view.detail([`It lasted about ${ms} thousandths of a second. Then the power supply warned the board, and everything stopped cleanly. If the lights only blink, the PC never notices.`, `The capacitor carried the PC for about ${ms} ms. At 320 V the PSU dropped POWER GOOD, and the chipset reset the CPU while the 12 V was still clean, so nothing ran on failing power. Any outage shorter than that goes unnoticed.`]);
+          }
+        }
+      },
+    },
+    {
+      title: 'Plugged back in',
+      stop: 'Back on',
+      did: '',
+      text: ['Plug it in, press the button, and the PC starts over from nothing. Its memory forgot everything the moment the power went. Only what was saved on the SSD is still there.', 'Power is back, and the PC boots from the reset vector again. DRAM lost its charge, so the game is gone. The SSD\'s flash cells hold theirs with no power at all.'],
+      read: 14,
+      enter: () => {
+        ctx.power(true);
+        ctx.setHz(2000);
+        ctx.home();
+      },
+    },
+  ];
+}
+
 // What each tour follows, shown above its trail the whole time.
 const GOALS = {
   key: 'Following one key press to the screen',
   snake: 'Following one move of the snake',
   save: 'Following your text onto the disk',
   boot: 'Following the computer as it wakes up',
+  power: 'From the wall to the CPU',
 };
 
-const SCRIPTS = { key: keyTour, snake: snakeTour, save: saveTour, boot: bootTour };
+const SCRIPTS = { key: keyTour, snake: snakeTour, save: saveTour, boot: bootTour, power: powerTour };
 
 export class Tour {
   constructor(ctx) {
@@ -828,6 +947,12 @@ export class Tour {
     });
   }
 
+  // A `read` step that has shown everything and is waiting for the reader.
+  get waiting() {
+    if (!this.active) return false;
+    return this.steps[this.index].read !== undefined && this.state.ready !== false && this.ctx.pausing();
+  }
+
   // Move to the next step once the tick that just ran has finished playing on screen.
   after() {
     if (this.waitUntil === null) this.waitUntil = this.ctx.sim.executed;
@@ -853,6 +978,7 @@ export class Tour {
     this.state.t += dt;
     const step = this.steps[this.index];
     if (step.frame) step.frame(this.state);
+    if (this.active && step === this.steps[this.index] && step.read !== undefined && this.state.ready !== false && !this.ctx.pausing() && this.state.t > step.read) this.next();
     if (this.active && this.waitUntil !== null && this.ctx.sim.t >= this.waitUntil) this.next();
   }
 }

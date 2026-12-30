@@ -239,6 +239,7 @@ export class UI {
     $('#btn-tour-snake').addEventListener('click', () => this.h.toggleTour('snake'));
     $('#btn-tour-save').addEventListener('click', () => this.h.toggleTour('save'));
     $('#btn-tour-boot').addEventListener('click', () => this.h.toggleTour('boot'));
+    $('#btn-tour-power').addEventListener('click', () => this.h.toggleTour('power'));
     $('#btn-auto').addEventListener('click', () => this.setAutopilot(this.h.toggleAutopilot()));
     $('#btn-sound').addEventListener('click', () => {
       const on = this.h.toggleSound();
@@ -397,6 +398,8 @@ export class UI {
     $('#btn-tour-snake').classList.toggle('on', name === 'snake');
     $('#btn-tour-save').textContent = name === 'save' ? 'Stop the tour' : 'Tour: saving to flash';
     $('#btn-tour-save').classList.toggle('on', name === 'save');
+    $('#btn-tour-power').textContent = name === 'power' ? 'Stop the tour' : 'Tour: wall to CPU';
+    $('#btn-tour-power').classList.toggle('on', name === 'power');
     $('#btn-tour-boot').textContent = name === 'boot' ? 'Stop the tour' : 'Tour: power on & POST';
     $('#btn-tour-boot').classList.toggle('on', name === 'boot');
   }

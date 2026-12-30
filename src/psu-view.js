@@ -139,7 +139,7 @@ export function buildPsuInside({ scene, pickables, at, lid }) {
   const wall = new THREE.Group();
   wall.position.set(at.x - 7.2, 0, at.z);
   scene.add(wall);
-  const plate = box(0.25, 2.6, 1.8, 0xd8dde0, { roughness: 0.6 });
+  const plate = box(0.25, 2.6, 1.8, 0x8f989e, { roughness: 0.6 });
   plate.position.y = 1.6;
   wall.add(plate);
   const slot = (y, z, h, w) => {
@@ -193,8 +193,9 @@ export function buildPsuInside({ scene, pickables, at, lid }) {
   let alongIn = 0;
   let alongOut = 0;
 
-  function setCamera(p) {
-    reveal = 1 - smooth(13.5, 14.5, p.distanceTo(center));
+  // zoom: how much farther back than usual a tour is holding this view, to fit a small window.
+  function setCamera(p, zoom = 1) {
+    reveal = 1 - smooth(13.5, 14.5, p.distanceTo(center) / zoom);
     group.visible = reveal > 0.02;
     for (const m of lid) {
       m.material.transparent = true;

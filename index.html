@@ -176,8 +176,22 @@
     .tour-opt { font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 4px; cursor: pointer; }
     #tour-hold { display: none; margin-top: 10px; align-items: center; justify-content: space-between; gap: 12px;
       font-size: 12px; color: var(--dim); }
-    body.holding #tour-hold { display: flex; }
+    body.holding #tour-hold, body.waiting #tour-hold { display: flex; }
+    body.waiting .hint-paused, body:not(.waiting) .hint-live { display: none; }
     #tour-continue { font-size: 14px; padding: 6px 16px; }
+
+    /* Beside a close-up with a readout, the tour's panel stands at the right instead. */
+    body.docked #tour { left: auto; right: 16px; top: 16px; bottom: auto; transform: none; width: 370px; }
+    body.docked #cpu, body.docked #receipt { display: none; }
+
+    /* Name tags over the parts a tour is showing together (main.js). */
+    #tags { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+    .tag { position: absolute; left: 0; top: 0; padding: 2px 10px; border-radius: 12px; white-space: nowrap; font-size: 13px;
+      color: #cfe0ea; background: rgba(3, 14, 20, 0.82); border: 1px solid rgba(160, 200, 220, 0.4); }
+    .tag b { font-weight: 600; }
+    .tag span:not(:empty)::before { content: ' · '; }
+    .tag.sending { color: #fff; background: #7a2aa0; border-color: #e6a6ff; }
+    .tag.receiving { color: #fff; border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime); }
 
     /* The "How bits share a wire" explainer (wire-view.js). */
     #wire { width: min(780px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 16px 20px 18px;
@@ -236,6 +250,7 @@
 </head>
 <body>
   <canvas id="view"></canvas>
+  <div id="tags" aria-hidden="true"></div>
 
   <section id="controls" class="panel" aria-label="Clock controls">
     <div class="ph">
@@ -274,6 +289,7 @@
       <button id="btn-tour-boot" class="hero" title="Alt+W: press the power button and follow the very first question the CPU asks, hop by hop, then POST and boot">Tour: power on &amp; POST</button>
     </div>
     <div class="row">
+      <button id="btn-tour-power" class="hero" title="Alt+D: follow the electricity from the wall, through the power supply, to the CPU. Then pull the plug">Tour: wall to CPU</button>
       <button id="btn-wire" class="hero" title="Alt+5: how several clock ticks fit on one wire, and why they don't cancel out">How bits share a wire</button>
     </div>
     <div class="row">
@@ -435,7 +451,8 @@
     <div id="tour-detail"></div>
     <button id="tour-back">Take me back to the action</button>
     <div id="tour-hold">
-      <span>Paused so you can read. Take your time.</span>
+      <span class="hint-paused">Paused so you can read. Take your time.</span>
+      <span class="hint-live">Look around as long as you like.</span>
       <button id="tour-continue" class="hero">Continue ▸</button>
     </div>
   </section>

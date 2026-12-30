@@ -7,6 +7,7 @@ import { byId, COLORS, sampleLine } from './signals.js';
 
 import { UP, FRONT, chamfer, jogRoute, lRoute, spread, ribbonGeometry, traceMaterial, setActivityUniforms, label, box } from './gfx.js';
 import { buildDie } from './die.js';
+import { corners } from './framing.js';
 import { buildGpuDie } from './gpu-die.js';
 import { PAD_CODES } from './usb.js';
 import { buildKeyboard } from './keyboard3d.js';
@@ -161,7 +162,7 @@ export function buildScene(scene) {
     slot.position.set(x, 0.22, (DIMM_Z0 + DIMM_Z1) / 2);
     scene.add(slot);
     for (const z of [DIMM_Z0 - 0.45, DIMM_Z1 + 0.45]) {
-      const latch = box(0.55, 0.7, 0.3, 0xd8d8d8);
+      const latch = box(0.55, 0.7, 0.3, 0x8c959c);
       latch.position.set(x, 0.35, z);
       scene.add(latch);
     }
@@ -780,6 +781,23 @@ export function buildScene(scene) {
 
   for (let i = 1; i < 9; i++) focus[`dram${i}`] = ramFocus(i);
 
+  // The corners of the space a part takes up, for shots that hold several parts (see framing.js).
+  const spaces = new Map();
+  function partCorners(id) {
+    if (!spaces.has(id)) {
+      const space = new THREE.Box3();
+      for (const m of pickables) {
+        const p = m.userData.pick;
+        if (m.userData.apart) continue;
+        m.updateWorldMatrix(true, false); // this can run before anything has been drawn
+        if (p && (p.id === id || (id === 'powerSwitch' && p.kind === 'power') || (id === 'plug' && p.kind === 'plug'))) space.expandByObject(m);
+      }
+      if (id === 'vrmPhase') space.expandByPoint(new THREE.Vector3(-9.4, 0, -1.3)).expandByPoint(new THREE.Vector3(-4.6, 1, 0.3)); // the phase itself, above its panel
+      spaces.set(id, corners(space.min.toArray(), space.max.toArray()));
+    }
+    return spaces.get(id);
+  }
+
   const lineSet = new Set(traces.map((t) => t.line));
-  return { pickables, traces, chips, keyboard, update, drawScreen, pressVisual, focus, setReveal, setGpuReveal, dieGroup: die.group, gpuDieGroup: gpuDie.group, aluCenter, gpuCenter, pressPower: powerParts.press, setMonitor, nandCenter, setNandReveal: ssdCells.setReveal, nandGroup: ssdCells.group, dramCenter, ramInside, vrmInside: powerParts.vrmInside, psuInside: powerParts.psuInside, biosCenter, setBiosReveal, biosGroup: biosCells.group, chipsetCenter, setChipsetReveal, chipsetGroup: chipsetDie.group, keyboardCenter: KB.clone(), ssdCtrlChip: ssdCtrl, cosmicRay };
+  return { pickables, traces, chips, keyboard, update, drawScreen, pressVisual, focus, partCorners, setReveal, setGpuReveal, dieGroup: die.group, gpuDieGroup: gpuDie.group, aluCenter, gpuCenter, pressPower: powerParts.press, setMonitor, nandCenter, setNandReveal: ssdCells.setReveal, nandGroup: ssdCells.group, dramCenter, ramInside, vrmInside: powerParts.vrmInside, psuInside: powerParts.psuInside, biosCenter, setBiosReveal, biosGroup: biosCells.group, chipsetCenter, setChipsetReveal, chipsetGroup: chipsetDie.group, keyboardCenter: KB.clone(), ssdCtrlChip: ssdCtrl, cosmicRay };
 }
