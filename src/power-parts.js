@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { box, label } from './gfx.js';
 import { PHASES } from './power.js';
 import { buildVrmInside } from './vrm-view.js';
+import { buildPsuInside } from './psu-view.js';
 import { COLORS } from './signals.js';
 
 const HIGH = new THREE.Color(COLORS.ctrl);
@@ -138,7 +139,10 @@ export function buildPowerParts({ scene, pickables }) {
   const psuLabel = label('PSU  ·  12 V', { width: 3, height: 0.6, opacity: 0.7 });
   psuLabel.position.set(0, 1.42, 2.0);
   psu.add(psuLabel);
-  pick(psuBox, 'psu', 'Power supply (PSU)', 'Turns wall power into 12 V for the board. Even when the PC is off, a small 5 V standby supply stays alive so the power button works. Its fan speeds up with the load.');
+  pick(psuBox, 'psu', 'Power supply (PSU)', 'Turns wall power into 12 V for the board. Even when the PC is off, a small 5 V standby supply stays alive so the power button works. Its fan speeds up with the load. Click it again from up close to look inside.');
+  const lid = [psuBox, grille, psuLed, psuLabel];
+  fan.traverse((m) => m.isMesh && lid.push(m));
+  const psuInside = buildPsuInside({ scene, pickables, at: psu.position, lid });
 
   const connector = (w, h, d, x, z, title, text) => {
     const m = box(w, h, d, 0x1a1a1a, { roughness: 0.6 });
@@ -204,7 +208,8 @@ export function buildPowerParts({ scene, pickables }) {
   let pressed = 0;
 
   // power: PowerModel. tick: the tick on screen. phase: 0..1 inside it. k: 0 slow .. 1 fast.
-  function update({ power, on, tick, phase, k, dt, running = true }) {
+  function update({ power, on, tick, phase, k, dt, running = true, psu: supply }) {
+    psuInside.update({ psu: supply, dt, running: running || !on || !supply.plugged });
     const vcore = on ? power.vcore : 0;
     shownV += (vcore - shownV) * (1 - Math.exp(-dt / (on ? 0.08 : 0.6)));
     const level = Math.max(0, Math.min(1, (shownV - 0.6) / (1.06 - 0.6)));
@@ -240,10 +245,10 @@ export function buildPowerParts({ scene, pickables }) {
     atxCable.material.emissiveIntensity = on ? Math.min(1.2, power.boardWatts / 35) : 0;
     spin += dt * (on ? 3 + (power.cpuWatts + power.boardWatts) / 12 : 0);
     fan.rotation.y = spin;
-    psuLed.material.color.set(on && power.powerGood ? 0x4dff88 : 0x553300);
+    psuLed.material.color.set(on && power.powerGood ? 0x4dff88 : supply.standby ? 0x553300 : 0x0c0804);
 
     // Button ring: green when on, a dim amber standby glow when off.
-    ring.material.color.set(on ? 0x2bff6a : 0x5a3a08);
+    ring.material.color.set(on ? 0x2bff6a : supply.standby ? 0x5a3a08 : 0x0c0804);
     pressed *= Math.exp(-dt / 0.15);
     cap.position.y = 0.4 - pressed * 0.1;
 
@@ -254,13 +259,14 @@ export function buildPowerParts({ scene, pickables }) {
         [`CPU ${power.cpuWatts.toFixed(0).padStart(3)} W  BOARD ${power.boardWatts.toFixed(0)} W`, '#9fb4c2'],
       ]);
     } else {
-      drawReadout([['VCORE 0.00 V', '#5d7685'], ['  0 A  0/9 PHASES', '#5d7685'], ['STANDBY 5 V ONLY', '#a8782a']]);
+      drawReadout([['VCORE 0.00 V', '#5d7685'], ['  0 A  0/9 PHASES', '#5d7685'], supply.standby ? ['STANDBY 5 V ONLY', '#a8782a'] : ['NO POWER AT ALL', '#5d7685']]);
     }
   }
 
   return {
     update,
     vrmInside,
+    psuInside,
     press() {
       pressed = 1;
     },

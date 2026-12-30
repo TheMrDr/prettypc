@@ -497,7 +497,7 @@ export class SignalModel {
     this.chipAcc = {};
     this.chipHits = {};
     this.lastEvent = null;
-    this.standby(); // always plugged in: standby power never goes out
+    this.standby();
   }
 
   // Apply one cycle's bus event. `vram` is the graphics card's memory, for the video stream.
@@ -781,10 +781,12 @@ export class SignalModel {
     }
   }
 
-  // Plugged in, switched off: only standby power is alive. The power wires sit at their resting
-  // levels until the next power-up sequence drives them.
-  standby() {
-    for (const [id, v] of Object.entries(STANDBY)) {
+  // Switched off: only standby power is alive. The power wires sit at their resting levels until
+  // the next power-up sequence drives them. With the plug pulled, even those go dark.
+  standby(alive = this.standbyAlive ?? true) {
+    this.standbyAlive = alive;
+    for (const [id, level] of Object.entries(STANDBY)) {
+      const v = alive ? level : 0;
       const l = byId.get(id);
       l.level = v;
       l.act = null;

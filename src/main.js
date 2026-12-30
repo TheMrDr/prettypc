@@ -23,6 +23,7 @@ import { Scanout, sliceInfo, SLICES_PER_TICK } from './gpu.js';
 import { PowerModel, POWER_UP, STAGE, PLL_MULT } from './power.js';
 import { PAD_KEYS, CODE_TO_USAGE, SHIFT, keyForChar } from './usb.js';
 import { buildWireView } from './wire-view.js';
+import { Psu, DT_MS, holdUp } from './psu.js';
 import { autopilotKey, snakeHead } from './autopilot.js';
 
 const CPU_CENTER = new THREE.Vector3(-2, 0.27, -3);
@@ -223,7 +224,7 @@ const ui = new UI(machine, {
     setPower(true);
   },
   togglePower() {
-    setPower(!machine.powered);
+    pressPowerButton();
   },
   resetView() {
     flyTo(HOME.target, HOME.pos);
@@ -256,6 +257,12 @@ const ui = new UI(machine, {
   lookInsideRam() {
     const at = flight && flight.ram !== undefined ? flight.ram : board.ramInside.inView(camera.position, controls.target);
     flyToRamChip(at < 0 ? 0 : (at + 1) % 9);
+  },
+  lookInsidePsu() {
+    flyToPart('psuIn');
+  },
+  togglePlug() {
+    togglePlug();
   },
   explainWire() {
     wireView.open();
@@ -307,6 +314,7 @@ const ui = new UI(machine, {
       // leave the CPU, and pipelining folds two steps into one tick.
       if (machine.cache.enabled) machine.setCache(false);
       machine.setPipeline(false);
+      if (!psu.plugged) setPlug(true); // every tour assumes wall power
       tour.start(name);
     }
   },
@@ -351,6 +359,7 @@ function fastForward(done, limit = 400000) {
 // collapses to a dot. On: the power-up sequence from power.js, then the CPU's first tick.
 function setPower(on, { keepTour = false } = {}) {
   if (on === machine.powered && on) return;
+  if (on && !psu.plugged) setPlug(true); // a tour that needs the PC on plugs it back in
   if (!keepTour) tour.stop();
   if (on) {
     machine.powerOn();
@@ -373,6 +382,64 @@ function setPower(on, { keepTour = false } = {}) {
   board.drawScreen(scanout.pixels, null);
   ui.setPower(on);
   ui.setSpeed(sim.hz, sim.running);
+}
+
+// --- The power supply ----------------------------------------------------------------------------
+// It runs on its own clock, in thousandths of a second: far too slow to follow at the CPU's pace.
+const psu = new Psu();
+for (let t = 0; t < 70; t += DT_MS) psu.step(); // it has been plugged in for a while
+const PSU_MS_PER_SECOND = 8;
+let psuBudget = 0;
+let outageRate = 4; // ms per second while the capacitor holds the PC up
+let standbyShown = true;
+
+function pressPowerButton() {
+  if (!machine.powered && !psu.plugged) {
+    board.pressPower();
+    ui.notice('Click. Nothing happens: the cord is out of the wall. Plug it back in first (Alt+4).', 'bad');
+    return;
+  }
+  setPower(!machine.powered);
+}
+
+function setPlug(plugged) {
+  const survived = plugged && machine.powered;
+  psu.setPlug(plugged);
+  // Stretch the few milliseconds the capacitor can last into about five seconds.
+  if (!plugged) outageRate = Math.max(4, holdUp(psu.load, psu.vBulk) / 5);
+  if (survived) ui.notice(`That blink lasted ${psu.blink.toFixed(1)} ms. The PSU's capacitor covered it, and the PC never noticed.`, 'good');
+  if (plugged && !psu.standby) for (let t = 0; t < 20; t += DT_MS) psu.step(); // standby comes straight back
+  showPlug();
+}
+
+function togglePlug() {
+  setPlug(!psu.plugged);
+  if (!psu.plugged && machine.powered) ui.notice('Unplugged! The PSU\'s big capacitor is all that keeps the PC running. Plug it back in before POWER GOOD drops and it will never know.', 'bad');
+}
+
+function showPlug() {
+  standbyShown = psu.standby;
+  ui.setPlug(psu.plugged, psu.standby);
+  if (!machine.powered) signals.standby(psu.standby);
+  else signals.standbyAlive = psu.standby;
+}
+
+function runPsu(dt, running) {
+  psu.on = machine.powered;
+  if (machine.powered) psu.load += (power.cpuWatts + power.boardWatts - psu.load) * (1 - Math.exp(-dt / 0.5));
+  if (!running && machine.powered && psu.plugged) return; // paused
+  psuBudget += dt * (psu.plugged ? PSU_MS_PER_SECOND : psu.v12 > 11.4 ? outageRate : psu.v12 > 1 ? 20 : 150);
+  for (; psuBudget >= DT_MS; psuBudget -= DT_MS) {
+    psu.step();
+    // The board watches POWER GOOD. The moment it drops, everything goes into reset.
+    if (!psu.plugged && machine.powered && !psu.good) {
+      const lasted = psu.unpluggedFor;
+      setPower(false);
+      psu.on = false;
+      ui.notice(`The capacitor lasted ${lasted.toFixed(1)} ms. Then the PSU dropped POWER GOOD, and the board reset the CPU while its supply was still clean. Anything not saved to the SSD is gone.`, 'bad');
+    }
+  }
+  if (psu.standby !== standbyShown) showPlug();
 }
 
 function prepareApp(name) {
@@ -544,7 +611,9 @@ canvas.addEventListener('pointerup', (e) => {
   const info = pick();
   if (!info) return;
   if (info.kind === 'key') clickKey(info);
-  else if (info.kind === 'power') setPower(!machine.powered);
+  else if (info.kind === 'power') pressPowerButton();
+  else if (info.kind === 'plug') togglePlug();
+  else if (info.kind === 'chip' && info.id === 'psu' && camera.position.distanceTo(board.psuInside.center) < 19) flyToPart('psuIn');
   else if (info.kind === 'chip' && info.id === 'die.alu') flyToPart('alu');
   // First click on the GPU shows the card; clicking it again from there goes inside the chip.
   else if (info.kind === 'chip' && info.id === 'gpu' && camera.position.distanceTo(board.gpuCenter) < 14) flyToPart('gpuDie');
@@ -620,7 +689,9 @@ const SHORTCUTS = {
   KeyK: () => ui.h.lookInsideChipset(),
   KeyY: () => ui.h.lookInsideKeyboard(),
   KeyJ: () => ui.h.lookInsideSsdCtrl(),
-  KeyO: () => setPower(!machine.powered),
+  KeyO: () => pressPowerButton(),
+  Digit3: () => ui.h.lookInsidePsu(),
+  Digit4: () => togglePlug(),
   KeyH: () => ui.h.resetView(),
   KeyM: () => document.querySelector('#btn-sound').click(),
   KeyT: () => ui.h.toggleTour('key'),
@@ -840,6 +911,7 @@ function frame(now) {
   board.setNandReveal(nandReveal);
   const dramReveal = board.ramInside.setCamera(camera.position);
   const vrmReveal = board.vrmInside.setCamera(camera.position);
+  const psuReveal = board.psuInside.setCamera(camera.position);
   const ssdCtrlReveal = 1 - smooth(3.45, 3.9, camera.position.distanceTo(SSD_CTRL));
   ssdCtrlView.setReveal(ssdCtrlReveal);
   ssdCtrlView.update({ ftl: machine.ftl, ev: cur && cur.ssd ? cur.ssd : null, powered: machine.powered });
@@ -856,9 +928,9 @@ function frame(now) {
   const gateReveal = 1 - smooth(1.15, 1.9, camera.position.distanceTo(board.aluCenter));
   board.setReveal(1 - smooth(5.5, 8.5, camera.position.distanceTo(CPU_CENTER)), gateReveal);
   // Up close, wires are many pixels wide, so full-strength bloom would wash everything out.
-  const closeUp = Math.max(gateReveal, gpuReveal * 0.8, nandReveal, dramReveal, m6502Reveal, biosReveal, chipsetReveal * 0.7, kbdReveal * 0.6, ssdCtrlReveal * 0.7, vrmReveal.phase * 0.7, vrmReveal.fet);
+  const closeUp = Math.max(gateReveal, gpuReveal * 0.8, nandReveal, dramReveal, m6502Reveal, biosReveal, chipsetReveal * 0.7, kbdReveal * 0.6, ssdCtrlReveal * 0.7, vrmReveal.phase * 0.7, vrmReveal.fet, psuReveal * 0.8);
   // These close-ups come with a panel to read, so the color key and the receipt step aside.
-  document.body.classList.toggle('reading', Math.max(vrmReveal.phase, vrmReveal.fet, board.ramInside.eccOpen()) > 0.5);
+  document.body.classList.toggle('reading', Math.max(vrmReveal.phase, vrmReveal.fet, psuReveal, board.ramInside.eccOpen()) > 0.5);
   bloom.strength = 0.75 - 0.45 * closeUp;
   bloom.threshold = 0.42 + 0.25 * closeUp;
   // The near clipping plane follows the zoom: tiny when peering at gates, larger out on the
@@ -882,7 +954,8 @@ function frame(now) {
     : null;
 
   const hoverId = hover ? (hover.kind === 'reg' ? `reg.${hover.reg}` : hover.kind === 'chip' ? hover.id : null) : null;
-  const powerState = { power, on: machine.powered, tick: cur ? cur.cycle : 0, running: effectiveHz > 0 && sim.holdAt === null };
+  runPsu(dt, effectiveHz > 0 && sim.holdAt === null);
+  const powerState = { power, psu, on: machine.powered, tick: cur ? cur.cycle : 0, running: effectiveHz > 0 && sim.holdAt === null };
   board.update({ phase, k, dt, hits, hoverLine, hoverChip: hoverId, gpuState, powerState, ssdState: ssdState(), dramState: dramState(cur, slow, phase), biosState: biosState(cur, slow, phase), chipsetState: board.chipsetGroup.visible ? { machine, ev: cur, slow, now, powered: machine.powered } : null, dieState: board.dieGroup.visible ? dieState(cur, slow, phase, now) : null });
 
   // Paint the monitor from the scanned pixels.
@@ -912,6 +985,8 @@ function frame(now) {
       ui.tooltip({ title: l.name, value, text: l.bitLen ? `${l.desc} ${bitScale(l)}` : l.desc }, pointerPx.x, pointerPx.y);
     } else if (hover.kind === 'chip') {
       ui.tooltip({ title: hover.info.title, text: hover.info.text }, pointerPx.x, pointerPx.y);
+    } else if (hover.kind === 'plug') {
+      ui.tooltip({ title: 'Wall plug', text: psu.plugged ? 'Click to yank it out. The PSU\'s big capacitor keeps the PC alive for a moment: plug it back in quickly enough and the PC never notices.' : 'Click to plug it back in.' }, pointerPx.x, pointerPx.y);
     } else if (hover.kind === 'gate') {
       const v = slow ? sampleLine(hover.line, 0, phase) : null;
       const value = v === null ? 'Switching too fast to read' : `Output right now: ${v}`;
@@ -947,4 +1022,4 @@ ui.setPower(false);
 requestAnimationFrame(frame);
 
 // Handle for poking at things from the browser console, e.g. prettyPC.machine.cpu.a
-window.prettyPC = { board, power, machine, signals, sim, camera, controls, flyTo, tour, THREE, m6502 };
+window.prettyPC = { board, power, psu, machine, signals, sim, camera, controls, flyTo, tour, THREE, m6502 };

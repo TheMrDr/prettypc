@@ -742,6 +742,8 @@ export function buildScene(scene) {
     vrmPhase: { target: powerParts.vrmInside.center.clone().add(new THREE.Vector3(-0.7, 0, 1.22)), offset: new THREE.Vector3(0, 6.6, 0.5) },
     // Closer still: a slice through its two MOSFETs.
     fet: { target: powerParts.vrmInside.fetCenter.clone().add(new THREE.Vector3(0.045, 0, 0.03)), offset: new THREE.Vector3(0, 1.8, 0.1) },
+    // The PSU with its lid off, and its scope panel in front.
+    psuIn: { target: new THREE.Vector3(-22.7, 0.3, -6.0), offset: new THREE.Vector3(0, 13.4, 1.2) },
     psu: { target: new THREE.Vector3(-21, 1, -8), offset: new THREE.Vector3(5, 7, 11) },
     clock: { target: new THREE.Vector3(-2, 0, -7.5), offset: new THREE.Vector3(2, 6, 6) },
     ram: { target: new THREE.Vector3(4, 0.8, -3), offset: new THREE.Vector3(-7, 9, 10) },
@@ -776,5 +778,5 @@ export function buildScene(scene) {
   for (let i = 1; i < 9; i++) focus[`dram${i}`] = ramFocus(i);
 
   const lineSet = new Set(traces.map((t) => t.line));
-  return { pickables, traces, chips, keyboard, update, drawScreen, pressVisual, focus, setReveal, setGpuReveal, dieGroup: die.group, gpuDieGroup: gpuDie.group, aluCenter, gpuCenter, pressPower: powerParts.press, setMonitor, nandCenter, setNandReveal: ssdCells.setReveal, nandGroup: ssdCells.group, dramCenter, ramInside, vrmInside: powerParts.vrmInside, biosCenter, setBiosReveal, biosGroup: biosCells.group, chipsetCenter, setChipsetReveal, chipsetGroup: chipsetDie.group, keyboardCenter: KB.clone(), ssdCtrlChip: ssdCtrl, cosmicRay };
+  return { pickables, traces, chips, keyboard, update, drawScreen, pressVisual, focus, setReveal, setGpuReveal, dieGroup: die.group, gpuDieGroup: gpuDie.group, aluCenter, gpuCenter, pressPower: powerParts.press, setMonitor, nandCenter, setNandReveal: ssdCells.setReveal, nandGroup: ssdCells.group, dramCenter, ramInside, vrmInside: powerParts.vrmInside, psuInside: powerParts.psuInside, biosCenter, setBiosReveal, biosGroup: biosCells.group, chipsetCenter, setChipsetReveal, chipsetGroup: chipsetDie.group, keyboardCenter: KB.clone(), ssdCtrlChip: ssdCtrl, cosmicRay };
 }

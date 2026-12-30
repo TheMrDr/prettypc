@@ -6,6 +6,40 @@ import * as THREE from 'three';
 export const UP = new THREE.Vector3(0, 1, 0);
 export const FRONT = new THREE.Vector3(0, 0, 1);
 
+// A flat canvas panel lying on the board, for close-ups that come with a readout. Starts hidden.
+// w, h, x, y, z in scene units; px: the canvas's width in pixels.
+export function panelMesh(scene, w, h, px, y, x, z) {
+  const canvas = document.createElement('canvas');
+  canvas.width = px;
+  canvas.height = Math.round((px * h) / w);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false }));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(x, y, z);
+  mesh.visible = false;
+  mesh.renderOrder = 3;
+  scene.add(mesh);
+  const ctx = canvas.getContext('2d');
+  const text = (s, tx, ty, size, color, align = 'left') => {
+    ctx.font = `bold ${size}px Consolas, "Courier New", monospace`;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(s, tx, ty);
+  };
+  const clear = (edge) => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(5, 9, 13, 0.95)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, canvas.width - 4, canvas.height - 4);
+  };
+  return { mesh, tex, ctx, text, clear, W: canvas.width, H: canvas.height };
+}
+
 // --- 2D routing ---------------------------------------------------------------------------------
 
 export function dedupe(pts) {

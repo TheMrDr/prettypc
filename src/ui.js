@@ -217,6 +217,8 @@ export class UI {
     $('#btn-gpu').addEventListener('click', () => this.h.lookInsideGpu());
     $('#btn-ram').addEventListener('click', () => this.h.lookInsideRam());
     $('#btn-wire').addEventListener('click', () => this.h.explainWire());
+    $('#btn-psu').addEventListener('click', () => this.h.lookInsidePsu());
+    $('#btn-plug').addEventListener('click', () => this.h.togglePlug());
     $('#btn-vrm').addEventListener('click', () => this.h.lookInsideVrm());
     $('#btn-fet').addEventListener('click', () => this.h.lookInsideFet());
     $('#btn-ssd').addEventListener('click', () => this.h.lookInsideSsd());
@@ -374,6 +376,15 @@ export class UI {
     $('#btn-tour-save').classList.toggle('on', name === 'save');
     $('#btn-tour-boot').textContent = name === 'boot' ? 'Stop the tour' : 'Tour: power on & POST';
     $('#btn-tour-boot').classList.toggle('on', name === 'boot');
+  }
+
+  // The wall plug. standby: whether the PSU's little 5 V supply still has power.
+  setPlug(plugged, standby) {
+    this.plugged = plugged;
+    this.standby = standby;
+    this.offShown = false;
+    $('#btn-plug').textContent = plugged ? 'Yank the plug' : 'Plug it back in';
+    $('#btn-plug').classList.toggle('warn', !plugged);
   }
 
   setPower(on) {
@@ -761,11 +772,16 @@ export class UI {
     const m = this.machine;
     const cpu = m.cpu;
     if (!powered) {
+      if (this.noticeUntil && now > this.noticeUntil) {
+        this.noticeUntil = 0;
+        $('#notice').textContent = '';
+      }
       if (this.offShown) return;
       this.offShown = true;
       $('#activity').textContent = 'Powered off';
       $('#narr-main').textContent = 'The computer is off. No clock, no ticks, and RAM has forgotten everything.';
-      $('#narr-sub').textContent = 'Only the PSU\'s little 5 V standby supply is alive, watching the power button. Press it: the switch in the board\'s top-left corner, Power on in the panel, or Alt+O. The red and yellow wires along the edge are the standby circuit.';
+      if (this.plugged === false) $('#narr-sub').textContent = `The cord is out of the wall, so the power button does nothing. ${this.standby ? 'The standby supply is living on the last of the capacitor\'s charge.' : 'Even the standby supply is out.'} Plug it back in with the button in the panel, the plug itself, or Alt+4.`;
+      else $('#narr-sub').textContent = 'Only the PSU\'s little 5 V standby supply is alive, watching the power button. Press it: the switch in the board\'s top-left corner, Power on in the panel, or Alt+O. The red and yellow wires along the edge are the standby circuit.';
       $('#narr-inside').textContent = '';
       this.renderPackets([]);
       $('#phase-fill').style.width = '0%';
