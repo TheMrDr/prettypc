@@ -256,6 +256,12 @@ const ui = new UI(machine, {
     const at = flight && flight.ram !== undefined ? flight.ram : board.ramInside.inView(camera.position, controls.target);
     flyToRamChip(at < 0 ? 0 : (at + 1) % 9);
   },
+  lookInsideVrm() {
+    flyToPart('vrmPhase');
+  },
+  lookInsideFet() {
+    flyToPart('fet');
+  },
   lookInsideSsd() {
     flyToPart('nand');
   },
@@ -539,6 +545,9 @@ canvas.addEventListener('pointerup', (e) => {
   // First click on the GPU shows the card; clicking it again from there goes inside the chip.
   else if (info.kind === 'chip' && info.id === 'gpu' && camera.position.distanceTo(board.gpuCenter) < 14) flyToPart('gpuDie');
   else if (info.kind === 'chip' && info.id === 'ssd' && camera.position.distanceTo(board.nandCenter) < 11) flyToPart('nand');
+  // The VRM opens in two steps: one phase, then (clicking a MOSFET from there) the MOSFETs.
+  else if (info.kind === 'chip' && info.fet && camera.position.distanceTo(board.vrmInside.center) < 7.6) flyToPart('fet');
+  else if (info.kind === 'chip' && info.id === 'vrm' && camera.position.distanceTo(board.vrmInside.center) < 11) flyToPart('vrmPhase');
   else if (info.kind === 'chip' && info.ram !== undefined && (info.id === 'dram' || camera.position.distanceTo(board.dramCenter) < 22)) flyToRamChip(info.ram);
   else if (info.kind === 'chip' && info.id === 'chipset' && camera.position.distanceTo(board.chipsetCenter) < 15) flyToPart('chipsetDie');
   else if (info.kind === 'chip' && info.id === 'bios' && camera.position.distanceTo(board.biosCenter) < 9) flyToPart('biosChip');
@@ -600,6 +609,8 @@ const SHORTCUTS = {
   KeyF: () => ui.h.lookInsideSsd(),
   KeyR: () => ui.h.lookInsideRam(),
   Digit6: () => ui.h.lookInside6502(),
+  Digit1: () => ui.h.lookInsideVrm(),
+  Digit2: () => ui.h.lookInsideFet(),
   KeyB: () => ui.h.lookInsideBios(),
   KeyK: () => ui.h.lookInsideChipset(),
   KeyY: () => ui.h.lookInsideKeyboard(),
@@ -818,6 +829,7 @@ function frame(now) {
   const nandReveal = 1 - smooth(1.6, 3.0, camera.position.distanceTo(board.nandCenter));
   board.setNandReveal(nandReveal);
   const dramReveal = board.ramInside.setCamera(camera.position);
+  const vrmReveal = board.vrmInside.setCamera(camera.position);
   const ssdCtrlReveal = 1 - smooth(3.45, 3.9, camera.position.distanceTo(SSD_CTRL));
   ssdCtrlView.setReveal(ssdCtrlReveal);
   ssdCtrlView.update({ ftl: machine.ftl, ev: cur && cur.ssd ? cur.ssd : null, powered: machine.powered });
@@ -834,7 +846,9 @@ function frame(now) {
   const gateReveal = 1 - smooth(1.15, 1.9, camera.position.distanceTo(board.aluCenter));
   board.setReveal(1 - smooth(5.5, 8.5, camera.position.distanceTo(CPU_CENTER)), gateReveal);
   // Up close, wires are many pixels wide, so full-strength bloom would wash everything out.
-  const closeUp = Math.max(gateReveal, gpuReveal * 0.8, nandReveal, dramReveal, m6502Reveal, biosReveal, chipsetReveal * 0.7, kbdReveal * 0.6, ssdCtrlReveal * 0.7);
+  const closeUp = Math.max(gateReveal, gpuReveal * 0.8, nandReveal, dramReveal, m6502Reveal, biosReveal, chipsetReveal * 0.7, kbdReveal * 0.6, ssdCtrlReveal * 0.7, vrmReveal.phase * 0.7, vrmReveal.fet);
+  // These close-ups come with a panel to read, so the color key and the receipt step aside.
+  document.body.classList.toggle('reading', Math.max(vrmReveal.phase, vrmReveal.fet, board.ramInside.eccOpen()) > 0.5);
   bloom.strength = 0.75 - 0.45 * closeUp;
   bloom.threshold = 0.42 + 0.25 * closeUp;
   // The near clipping plane follows the zoom: tiny when peering at gates, larger out on the
@@ -858,7 +872,7 @@ function frame(now) {
     : null;
 
   const hoverId = hover ? (hover.kind === 'reg' ? `reg.${hover.reg}` : hover.kind === 'chip' ? hover.id : null) : null;
-  const powerState = { power, on: machine.powered, tick: cur ? cur.cycle : 0 };
+  const powerState = { power, on: machine.powered, tick: cur ? cur.cycle : 0, running: effectiveHz > 0 && sim.holdAt === null };
   board.update({ phase, k, dt, hits, hoverLine, hoverChip: hoverId, gpuState, powerState, ssdState: ssdState(), dramState: dramState(cur, slow, phase), biosState: biosState(cur, slow, phase), chipsetState: board.chipsetGroup.visible ? { machine, ev: cur, slow, now, powered: machine.powered } : null, dieState: board.dieGroup.visible ? dieState(cur, slow, phase, now) : null });
 
   // Paint the monitor from the scanned pixels.

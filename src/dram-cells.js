@@ -348,6 +348,9 @@ export function buildRamInside({ scene, pickables, chips, depth, eccLabel }) {
       return most;
     },
 
+    // How far the ECC chip and its panel have opened, 0..1.
+    eccOpen: () => (panel.mesh.visible ? panel.mesh.material.opacity : 0),
+
     // Which chip the camera is looking inside, or -1 if it is not close to any.
     inView(pos, target) {
       let best = -1;

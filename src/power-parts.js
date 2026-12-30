@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { box, label } from './gfx.js';
 import { PHASES } from './power.js';
+import { buildVrmInside } from './vrm-view.js';
 import { COLORS } from './signals.js';
 
 const HIGH = new THREE.Color(COLORS.ctrl);
@@ -22,9 +23,11 @@ export function buildPowerParts({ scene, pickables }) {
   };
 
   // --- VRM phases around the socket ---------------------------------------------------------
-  // Five down the left side of the socket, four along the top (none at the clock crystal).
+  // Five up the left side of the socket, four along the top (none at the clock crystal). Phase 1
+  // is the one at the bottom of the column: it never switches off, so it is the one that opens up
+  // for a closer look (vrm-view.js), with room for the panel below it.
   const spots = [];
-  for (let i = 0; i < 5; i++) spots.push({ choke: [-6.3, -5.4 + i * 1.2], axis: 'x' });
+  for (let i = 0; i < 5; i++) spots.push({ choke: [-6.3, -0.6 - i * 1.2], axis: 'x' });
   for (const x of [-4.6, -3.5, -0.5, 0.6]) spots.push({ choke: [x, -7], axis: 'z' });
 
   const phases = spots.map(({ choke: [cx, cz], axis }, i) => {
@@ -68,6 +71,9 @@ export function buildPowerParts({ scene, pickables }) {
     pick(shell, 'vrm', `Output capacitor (phase ${n})`, 'A capacitor is a little tank of charge. The fill level shows the CPU\'s core voltage. When the CPU suddenly gets busy, it drains a little faster than the VRM can respond (droop), then refills.');
     return { choke, high, low, fill, shell };
   });
+
+  for (const m of [phases[0].high, phases[0].low]) m.userData.pick.fet = true;
+  const vrmInside = buildVrmInside({ scene, pickables, parts: phases[0], at: spots[0].choke });
 
   // The PWM controller: the VRM's brain.
   const pwm = box(0.9, 0.16, 0.9, 0x15181c, { emissive: HIGH });
@@ -198,7 +204,7 @@ export function buildPowerParts({ scene, pickables }) {
   let pressed = 0;
 
   // power: PowerModel. tick: the tick on screen. phase: 0..1 inside it. k: 0 slow .. 1 fast.
-  function update({ power, on, tick, phase, k, dt }) {
+  function update({ power, on, tick, phase, k, dt, running = true }) {
     const vcore = on ? power.vcore : 0;
     shownV += (vcore - shownV) * (1 - Math.exp(-dt / (on ? 0.08 : 0.6)));
     const level = Math.max(0, Math.min(1, (shownV - 0.6) / (1.06 - 0.6)));
@@ -227,6 +233,7 @@ export function buildPowerParts({ scene, pickables }) {
       p.fill.position.y = 0.02 + h / 2;
       p.fill.material.color.copy(EMPTY).lerp(FULL, health).multiplyScalar(0.5);
     });
+    vrmInside.update({ power, on, k, dt, running });
     pwm.material.emissiveIntensity = on ? 0.25 + 0.25 * (power.phases / PHASES) : 0;
 
     epsCable.material.emissiveIntensity = on ? Math.min(1.2, power.cpuWatts / 70) : 0;
@@ -253,6 +260,7 @@ export function buildPowerParts({ scene, pickables }) {
 
   return {
     update,
+    vrmInside,
     press() {
       pressed = 1;
     },

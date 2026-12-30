@@ -146,6 +146,8 @@
       padding: 14px 18px; border-color: rgba(214, 92, 255, 0.55); box-shadow: 0 0 30px rgba(214, 92, 255, 0.18); }
     body.touring #tour { display: block; }
     body.touring #help, body.touring #legend { display: none; }
+    body.reading #help, body.reading #legend, body.reading #receipt { display: none; }
+    @media (max-width: 1099px) { body.reading:not(.hide-cpu) #cpu { bottom: 16px; } }
     .tour-head { display: flex; align-items: center; justify-content: space-between; }
     #tour-step { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--magenta); }
     #tour-skip { font-size: 12px; padding: 3px 10px; }
@@ -238,6 +240,10 @@
       <button id="btn-bios" class="hero" title="Alt+B: fly into the BIOS chip and watch SPI read its flash one bit at a time">Inside the BIOS</button>
       <button id="btn-chipset" class="hero" title="Alt+K: fly into the chipset: its USB host, keyboard register, DMA engine, and interrupt logic, live">Inside the chipset</button>
       <button id="btn-kbd" class="hero" title="Alt+Y: see through the keycaps to the key matrix, and watch the keyboard's controller scan it">Inside the keyboard</button>
+    </div>
+    <div class="row">
+      <button id="btn-vrm" class="hero" title="Alt+1: open up one phase of the VRM and watch it turn 12 V into 1 V">Inside the VRM</button>
+      <button id="btn-fet" class="hero" title="Alt+2: a slice through the VRM's two MOSFETs, with electrons crossing the channel">Inside a MOSFET</button>
     </div>
     <div class="row">
       <button id="btn-refresh" title="Stop refreshing the RAM and watch the data leak away (Reboot to recover)">RAM refresh: on</button>

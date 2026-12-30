@@ -216,6 +216,8 @@ export class UI {
     $('#btn-gates').addEventListener('click', () => this.h.lookAtGates());
     $('#btn-gpu').addEventListener('click', () => this.h.lookInsideGpu());
     $('#btn-ram').addEventListener('click', () => this.h.lookInsideRam());
+    $('#btn-vrm').addEventListener('click', () => this.h.lookInsideVrm());
+    $('#btn-fet').addEventListener('click', () => this.h.lookInsideFet());
     $('#btn-ssd').addEventListener('click', () => this.h.lookInsideSsd());
     $('#btn-6502').addEventListener('click', () => this.h.lookInside6502());
     $('#btn-bios').addEventListener('click', () => this.h.lookInsideBios());

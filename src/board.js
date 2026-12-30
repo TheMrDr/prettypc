@@ -737,7 +737,11 @@ export function buildScene(scene) {
     cpu: { target: new THREE.Vector3(-2, 0.27, -2.95), offset: new THREE.Vector3(0, 4.1, 2.0) },
     // Closer still: inside the ALU, at the logic gates.
     alu: { target: aluCenter, offset: new THREE.Vector3(0, 0.95, 0.42) },
-    vrm: { target: new THREE.Vector3(-6.5, 0, -6), offset: new THREE.Vector3(-2.5, 7, 6) },
+    vrm: { target: new THREE.Vector3(-6.5, 0, -6), offset: new THREE.Vector3(-2.5, 8.8, 6) },
+    // One phase, close enough that its choke opens up and the scope panel appears.
+    vrmPhase: { target: powerParts.vrmInside.center.clone().add(new THREE.Vector3(-0.7, 0, 1.22)), offset: new THREE.Vector3(0, 6.6, 0.5) },
+    // Closer still: a slice through its two MOSFETs.
+    fet: { target: powerParts.vrmInside.fetCenter.clone().add(new THREE.Vector3(0.045, 0, 0.03)), offset: new THREE.Vector3(0, 1.8, 0.1) },
     psu: { target: new THREE.Vector3(-21, 1, -8), offset: new THREE.Vector3(5, 7, 11) },
     clock: { target: new THREE.Vector3(-2, 0, -7.5), offset: new THREE.Vector3(2, 6, 6) },
     ram: { target: new THREE.Vector3(4, 0.8, -3), offset: new THREE.Vector3(-7, 9, 10) },
@@ -772,5 +776,5 @@ export function buildScene(scene) {
   for (let i = 1; i < 9; i++) focus[`dram${i}`] = ramFocus(i);
 
   const lineSet = new Set(traces.map((t) => t.line));
-  return { pickables, traces, chips, keyboard, update, drawScreen, pressVisual, focus, setReveal, setGpuReveal, dieGroup: die.group, gpuDieGroup: gpuDie.group, aluCenter, gpuCenter, pressPower: powerParts.press, setMonitor, nandCenter, setNandReveal: ssdCells.setReveal, nandGroup: ssdCells.group, dramCenter, ramInside, biosCenter, setBiosReveal, biosGroup: biosCells.group, chipsetCenter, setChipsetReveal, chipsetGroup: chipsetDie.group, keyboardCenter: KB.clone(), ssdCtrlChip: ssdCtrl, cosmicRay };
+  return { pickables, traces, chips, keyboard, update, drawScreen, pressVisual, focus, setReveal, setGpuReveal, dieGroup: die.group, gpuDieGroup: gpuDie.group, aluCenter, gpuCenter, pressPower: powerParts.press, setMonitor, nandCenter, setNandReveal: ssdCells.setReveal, nandGroup: ssdCells.group, dramCenter, ramInside, vrmInside: powerParts.vrmInside, biosCenter, setBiosReveal, biosGroup: biosCells.group, chipsetCenter, setChipsetReveal, chipsetGroup: chipsetDie.group, keyboardCenter: KB.clone(), ssdCtrlChip: ssdCtrl, cosmicRay };
 }
