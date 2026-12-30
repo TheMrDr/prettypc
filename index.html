@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pretty PC</title>
+  <style>
+    :root {
+      --panel: rgba(3, 12, 20, 0.8);
+      --edge: rgba(0, 229, 255, 0.22);
+      --text: #d6e7f2;
+      --dim: #7f98a8;
+      --cyan: #00e5ff;
+      --orange: #ff8a1f;
+      --yellow: #ffe14d;
+      --lime: #7dff4d;
+      --magenta: #d65cff;
+      --blue: #6fa8ff;
+      --mono: 'Cascadia Mono', Consolas, 'Courier New', monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #02060a; color: var(--text);
+      font: 14px/1.4 'Segoe UI', system-ui, sans-serif; }
+    #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    .panel { position: fixed; background: var(--panel); border: 1px solid var(--edge); border-radius: 10px;
+      backdrop-filter: blur(6px); box-shadow: 0 0 24px rgba(0, 229, 255, 0.06); }
+    button { font: inherit; color: var(--text); background: rgba(0, 229, 255, 0.08); border: 1px solid var(--edge);
+      border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+    button:hover { background: rgba(0, 229, 255, 0.18); }
+    button.on { background: rgba(0, 229, 255, 0.28); border-color: var(--cyan); color: #fff; }
+    button.power { font-weight: 600; border-color: rgba(125, 255, 77, 0.6); background: rgba(125, 255, 77, 0.12); }
+    body.powered-off button.power { animation: pulse 1.6s ease-in-out infinite; }
+    @keyframes pulse { 50% { box-shadow: 0 0 18px rgba(125, 255, 77, 0.6); background: rgba(125, 255, 77, 0.3); } }
+    button.hero { border-color: rgba(214, 92, 255, 0.6); background: rgba(214, 92, 255, 0.14); }
+    button.hero:hover { background: rgba(214, 92, 255, 0.28); }
+    button.warn { background: rgba(255, 60, 90, 0.3); border-color: #ff4a6a; color: #fff; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+    /* Panel headers with collapse buttons. */
+    .ph { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ph h1, .ph h2 { margin: 0 !important; }
+    .ph-btns { display: flex; gap: 6px; align-items: center; }
+    button.mini { font-size: 11px; padding: 2px 8px; line-height: 1.4; }
+    .panel.collapsed .pbody { display: none; }
+    .panel.collapsed { bottom: auto !important; }
+    #cpu.collapsed { width: 260px; }
+    #help.collapsed { display: none; }
+    #help button.mini { margin-left: 8px; }
+    #cpu > .pbody { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    #cpu.collapsed > .pbody { display: none; }
+    #cpu > .ph { margin-bottom: 10px; }
+    #cpu.collapsed > .ph { margin-bottom: 0; }
+    #legend > .ph { margin-bottom: 6px; }
+    #legend.collapsed > .ph { margin-bottom: 0; }
+    #controls.collapsed .ph { gap: 18px; }
+    body.clean .panel:not(#tour):not(#tip) { display: none; }
+    #clean-pill { display: none; position: fixed; top: 16px; left: 16px; font-size: 12px; }
+    body.clean #clean-pill { display: block; }
+
+    #controls { top: 16px; left: 16px; width: 330px; padding: 14px 16px; }
+    #controls h1 { margin: 0; font-size: 20px; letter-spacing: 0.18em; color: #fff;
+      text-shadow: 0 0 12px rgba(0, 229, 255, 0.7); }
+    #controls .sub { color: var(--dim); margin: 2px 0 12px; font-size: 13px; }
+    .lbl-sm { font-size: 11px; letter-spacing: 0.14em; color: var(--dim); text-transform: uppercase; }
+    #hz { font: 600 28px/1.1 var(--mono); color: var(--lime); text-shadow: 0 0 10px rgba(125, 255, 77, 0.5); }
+    #hz-note { color: var(--dim); font-size: 12px; min-height: 2.8em; }
+    #speed { width: 100%; margin: 8px 0 4px; accent-color: var(--lime); }
+    .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .row button { flex: 1 1 auto; }
+    .presets button { font-size: 12px; padding: 4px 6px; }
+
+    #narrator { padding-bottom: 12px; margin-bottom: 10px; border-bottom: 1px solid var(--edge); }
+    #activity { color: var(--cyan); font-weight: 600; min-height: 1.4em; }
+    #narr-main { font-size: 15px; color: #fff; margin-top: 4px; min-height: 2.8em; }
+    #narr-sub { color: var(--dim); font: 12px/1.45 var(--mono); min-height: 4.4em; margin-top: 2px; }
+    #narr-inside { color: #c9a8e8; font-size: 12px; min-height: 2.9em; margin-top: 4px; }
+    #narr-inside:not(:empty)::before { content: 'Inside the chip: '; color: var(--magenta); font-weight: 600; }
+    #narr-packets { margin-top: 6px; min-height: 2.8em; }
+    #notice:empty { display: none; }
+    #notice { margin-top: 6px; padding: 6px 9px; border-left: 3px solid var(--magenta); background: rgba(160, 90, 255, 0.12); font-size: 12px; line-height: 1.45; color: #fff; }
+    #notice.good { border-left-color: #3ddc97; background: rgba(61, 220, 151, 0.12); }
+    #notice.bad { border-left-color: #ff4a6a; background: rgba(255, 74, 106, 0.15); }
+    #narr-packets:not(:empty)::before { content: 'On the wire (hover a field to decode it)'; display: block; color: var(--magenta);
+      font-size: 12px; font-weight: 600; }
+    .pk { margin-top: 5px; }
+    .pk-say { color: #e4d7f5; font-size: 12.5px; }
+    .pk-fields { display: flex; flex-wrap: wrap; gap: 3px 6px; margin-top: 2px; font: 11px var(--mono); color: #8d7aa8; }
+    .pk-fields .term { border-bottom: 1px dotted #8d7aa8; cursor: help; }
+    .phase { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+    .phase .bar { flex: 1; height: 4px; background: rgba(255, 255, 255, 0.08); border-radius: 2px; overflow: hidden; }
+    #phase-fill { height: 100%; width: 0; background: var(--lime); box-shadow: 0 0 8px var(--lime); }
+    #cycle-no { font: 12px var(--mono); color: var(--dim); min-width: 110px; text-align: right; }
+
+    #cpu { top: 16px; right: 16px; bottom: 16px; width: 380px; padding: 12px 14px; display: flex; flex-direction: column; }
+    .cpu-detail { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    body.hide-cpu .cpu-detail { display: none; }
+    body.hide-cpu #cpu { bottom: auto; }
+    body.hide-cpu #narrator { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+    #cpu h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.16em; color: var(--dim); font-weight: 600; }
+    .regs { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 3px 10px; font: 13px var(--mono); }
+    .regs .k { color: var(--dim); }
+    .regs .v { color: #fff; }
+    .flags { display: flex; gap: 8px; margin: 8px 0 10px; font: 12px var(--mono); align-items: center; }
+    .flag { padding: 1px 8px; border: 1px solid var(--edge); border-radius: 4px; color: var(--dim); }
+    .flag.on { color: #000; background: var(--yellow); border-color: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+    #listing { position: relative; flex: 1; overflow: auto; font: 12px/1.55 var(--mono); border-top: 1px solid var(--edge); padding-top: 6px;
+      white-space: pre; scrollbar-width: thin; scrollbar-color: #1e4250 transparent; }
+    .ln { display: grid; grid-template-columns: 40px 70px auto 1fr; gap: 8px; color: #5d7685; padding: 0 4px; border-radius: 3px; }
+    .ln.code { color: #b9cfdc; }
+    .ln .addr { color: #3e5a68; }
+    .ln .lbl { color: var(--magenta); }
+    .ln .cmt { color: #4f6b78; overflow: hidden; text-overflow: ellipsis; }
+    .ln.cur { background: rgba(125, 255, 77, 0.16); color: #fff; box-shadow: inset 3px 0 0 var(--lime); }
+
+    #legend { left: 16px; bottom: 16px; padding: 10px 14px; font-size: 12px; width: 330px; }
+    #legend .item { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
+    #legend .sw { width: 22px; height: 4px; border-radius: 2px; }
+    #legend .note { color: var(--dim); margin-top: 6px; }
+
+    #receipt { right: 16px; bottom: 16px; width: 300px; padding: 10px 14px; font-size: 12px; }
+    /* The CPU panel runs the full height of the right edge. With room, the receipt sits beside
+       it; without, the CPU panel stops just above the receipt (--receipt-h is kept by ui.js). */
+    @media (min-width: 1100px) {
+      body:not(.hide-cpu):has(#cpu:not(.collapsed)) #receipt { right: 408px; }
+    }
+    @media (max-width: 1099px) {
+      body:not(.hide-cpu) #cpu { bottom: calc(var(--receipt-h, 340px) + 28px); }
+    }
+    #receipt > .ph { margin-bottom: 6px; }
+    #receipt.collapsed > .ph { margin-bottom: 0; }
+    #receipt-title { color: var(--text); font-weight: 600; margin-bottom: 4px; }
+    #receipt-rows { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; font-family: Consolas, "Courier New", monospace; }
+    #receipt-rows .z { color: var(--dim); opacity: 0.6; }
+    #receipt-note { color: var(--dim); margin-top: 6px; }
+    #help { bottom: 16px; left: 50%; transform: translateX(-50%); padding: 6px 14px; font-size: 12px; color: var(--dim);
+      white-space: nowrap; }
+    #help b { color: var(--text); font-weight: 600; }
+
+    #tour { display: none; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(620px, calc(100vw - 32px));
+      padding: 14px 18px; border-color: rgba(214, 92, 255, 0.55); box-shadow: 0 0 30px rgba(214, 92, 255, 0.18); }
+    body.touring #tour { display: block; }
+    body.touring #help, body.touring #legend { display: none; }
+    .tour-head { display: flex; align-items: center; justify-content: space-between; }
+    #tour-step { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--magenta); }
+    #tour-skip { font-size: 12px; padding: 3px 10px; }
+    #tour-title { font-size: 19px; font-weight: 600; color: #fff; margin-top: 4px; }
+    #tour-text { margin-top: 6px; color: var(--text); }
+    #tour-detail { margin-top: 8px; color: var(--lime); font: 13px var(--mono); min-height: 1.3em; }
+    .tour-opt { font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 4px; cursor: pointer; }
+    #tour-hold { display: none; margin-top: 10px; align-items: center; justify-content: space-between; gap: 12px;
+      font-size: 12px; color: var(--dim); }
+    body.holding #tour-hold { display: flex; }
+    #tour-continue { font-size: 14px; padding: 6px 16px; }
+
+    #tip { position: fixed; display: none; max-width: 320px; padding: 10px 12px; pointer-events: none; z-index: 10; }
+    #tip .t-title { font-weight: 600; color: #fff; }
+    #tip .t-value { font: 12px var(--mono); color: var(--lime); margin-top: 2px; }
+    #tip .t-text { color: var(--dim); font-size: 12.5px; margin-top: 4px; }
+
+    @media (max-width: 1400px) {
+      #help { display: none; }
+    }
+    @media (max-width: 1100px) {
+      #legend { display: none; }
+    }
+    @media (max-width: 900px) {
+      #controls { width: calc(100vw - 32px); }
+      #cpu { top: auto; left: 16px; width: auto; }
+      .cpu-detail, #btn-panel { display: none !important; }
+      #narrator { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <section id="controls" class="panel" aria-label="Clock controls">
+    <div class="ph">
+      <h1>PRETTY PC</h1>
+      <span class="ph-btns">
+        <button class="mini" data-clean title="Hide all panels (Alt+V)">Hide all</button>
+        <button class="mini" data-collapse="controls" title="Collapse this panel">−</button>
+      </span>
+    </div>
+    <div class="pbody">
+    <div class="sub">A computer you can watch think.</div>
+    <div class="row"><button id="btn-power" class="power" title="Alt+O: the power button">⏻  Power on</button></div>
+    <div class="lbl-sm">Clock speed</div>
+    <div id="hz">40 Hz</div>
+    <input id="speed" type="range" min="0" max="1000" step="1" aria-label="Clock speed" />
+    <div id="hz-note"></div>
+    <div class="row presets">
+      <button data-hz="0.5" title="One tick every two seconds">Slow-mo</button>
+      <button data-hz="5" title="About the speed of a breadboard computer">5 Hz</button>
+      <button data-hz="40">40 Hz</button>
+      <button data-hz="10000" title="Snake plays nicely at this speed">10 kHz</button>
+      <button data-hz="1000000">Max</button>
+    </div>
+    <div class="row">
+      <button id="btn-pause" title="Alt+P">Pause</button>
+      <button id="btn-tick" title="Alt+period: advance one clock tick">+1 tick</button>
+      <button id="btn-instr" title="Alt+N: run until the next instruction is fetched">Next instruction</button>
+    </div>
+    <div class="row">
+      <button id="btn-tour" class="hero" title="Alt+T: follow one key press from the keyboard to the screen">Tour: a key press</button>
+      <button id="btn-tour-snake" class="hero" title="Alt+S: watch Snake, then slow down and follow one move through the whole machine">Tour: one Snake move</button>
+    </div>
+    <div class="row">
+      <button id="btn-tour-save" class="hero" title="Alt+L: follow the typewriter's text from the screen into the SSD's flash cells">Tour: saving to flash</button>
+      <button id="btn-tour-boot" class="hero" title="Alt+W: press the power button and follow the very first question the CPU asks, hop by hop, then POST and boot">Tour: power on &amp; POST</button>
+    </div>
+    <div class="row">
+      <button id="btn-inside" class="hero" title="Alt+I: fly into the CPU and watch its registers, ALU, and internal buses">Inside the CPU</button>
+      <button id="btn-gates" class="hero" title="Alt+G: fly into the ALU and watch its logic gates add and subtract">Logic gates</button>
+      <button id="btn-gpu" class="hero" title="Alt+U: fly into the GPU and watch it turn characters into pixels">Inside the GPU</button>
+    </div>
+    <div class="row">
+      <button id="btn-ram" class="hero" title="Alt+R: fly into a RAM chip and watch its capacitors leak and get refreshed">Inside the RAM</button>
+      <button id="btn-ssd" class="hero" title="Alt+F: fly into the SSD and watch bits stored as trapped charge">Inside the SSD</button>
+      <button id="btn-ssdctrl" class="hero" title="Alt+J: inside the SSD controller: where each page really lives, garbage collection, and wear leveling">SSD controller</button>
+      <button id="btn-6502" class="hero" title="Alt+6: zoom into a real 6502, simulated transistor by transistor">Real 6502</button>
+    </div>
+    <div class="row">
+      <button id="btn-bios" class="hero" title="Alt+B: fly into the BIOS chip and watch SPI read its flash one bit at a time">Inside the BIOS</button>
+      <button id="btn-chipset" class="hero" title="Alt+K: fly into the chipset: its USB host, keyboard register, DMA engine, and interrupt logic, live">Inside the chipset</button>
+      <button id="btn-kbd" class="hero" title="Alt+Y: see through the keycaps to the key matrix, and watch the keyboard's controller scan it">Inside the keyboard</button>
+    </div>
+    <div class="row">
+      <button id="btn-refresh" title="Stop refreshing the RAM and watch the data leak away (Reboot to recover)">RAM refresh: on</button>
+      <button id="btn-cache" title="Give the CPU a tiny cache: reads it can answer never leave the chip (look inside the CPU to see it)">CPU cache: off</button>
+      <button id="btn-pipe" title="Fetch the next instruction during the last step of this one, like a 6502">Pipelining: off</button>
+    </div>
+    <div class="row">
+      <button id="btn-ecc" title="Alt+E: use the ninth RAM chip for error-correcting check bits (the SSD's ECC is always on)">RAM ECC: off</button>
+      <button id="btn-ray-ram" title="Alt+Z: a cosmic ray flips one bit in the running program in RAM">Cosmic ray: RAM</button>
+      <button id="btn-ray-ssd" title="Alt+X: a cosmic ray flips one bit in a file on the SSD">Cosmic ray: SSD</button>
+      <button id="btn-noise" title="Alt+Q: flip one bit of the next PCIe packet on its way and watch it get NAKed and replayed">Noise on a link</button>
+    </div>
+    <div class="row">
+      <button id="btn-reset" title="Power cycle the computer">Reboot</button>
+      <button id="btn-view" title="Alt+H">Reset view</button>
+      <button id="btn-sound" title="Alt+M: a click per clock tick, a hum when it is fast">Sound: off</button>
+      <button id="btn-auto" title="Let the computer play Snake by pressing keys for you">Snake autopilot: off</button>
+    </div>
+    </div>
+  </section>
+
+  <div id="help" class="panel">
+    <b>Drag</b> to orbit · <b>right-drag</b> to pan · <b>scroll</b> to zoom · <b>click</b> a part to fly to it ·
+    <b>hover</b> a wire to read it · your keyboard types into the PC · <b>Alt+P</b> pause · <b>Alt+.</b> one tick ·
+    <b>Alt+V</b> hide panels
+    <button class="mini" data-collapse="help" title="Close">×</button>
+  </div>
+
+  <button id="clean-pill" data-clean title="Show the panels again (Alt+V)">Show panels</button>
+
+  <aside id="cpu" class="panel" aria-label="What the computer is doing">
+    <div class="ph">
+      <h2>WHAT IT IS DOING</h2>
+      <span class="ph-btns">
+        <button class="mini" id="btn-panel" title="Show or hide the registers and program listing">CPU details</button>
+        <button class="mini" data-collapse="cpu" title="Collapse this panel">−</button>
+      </span>
+    </div>
+    <div class="pbody">
+    <section id="narrator" aria-live="off">
+      <h2>THIS TICK</h2>
+      <div id="activity"></div>
+      <div id="narr-main"></div>
+      <div id="narr-sub"></div>
+      <div id="narr-inside"></div>
+      <div id="notice" aria-live="polite"></div>
+      <div id="narr-packets"></div>
+      <div class="phase">
+        <div class="bar"><div id="phase-fill"></div></div>
+        <span id="cycle-no"></span>
+      </div>
+    </section>
+    <div class="cpu-detail">
+    <h2>INSIDE THE CPU</h2>
+    <div class="regs">
+      <span class="k">A</span><span class="v" id="r-a"></span>
+      <span class="k">PC</span><span class="v" id="r-pc"></span>
+      <span class="k">B</span><span class="v" id="r-b"></span>
+      <span class="k">SP</span><span class="v" id="r-sp"></span>
+      <span class="k">X</span><span class="v" id="r-x"></span>
+      <span class="k">Y</span><span class="v" id="r-y"></span>
+      <span class="k">IR</span><span class="v" id="r-ir"></span>
+      <span class="k">TMP</span><span class="v" id="r-tmp"></span>
+    </div>
+    <div class="flags">
+      <span class="flag" id="f-z" title="Zero: the last result was zero">Z</span>
+      <span class="flag" id="f-c" title="Carry: the last add overflowed, or the last subtract went below zero">C</span>
+      <span class="flag" id="f-u" title="User mode: the running program may not touch the hardware or the kernel's memory, or turn interrupts off. Off: the kernel is running">U</span>
+      <span style="color: var(--dim); margin-left: auto">instructions <span id="r-ins" style="color: #fff"></span></span>
+    </div>
+    <div class="flags" title="The operating system's kernel shares the CPU between three tasks, switching on every interrupt">
+      <span style="color: var(--dim)">task</span> <span id="r-task" style="color: #fff"></span>
+      <span style="color: var(--dim); margin-left: auto">switches <span id="r-sw" style="color: #fff"></span> · timer <span id="r-jif" style="color: #fff"></span></span>
+    </div>
+    <h2>THE PROGRAM (live)</h2>
+    <div id="listing"></div>
+    </div>
+    </div>
+  </aside>
+
+  <section id="legend" class="panel" aria-label="Color key">
+    <div class="ph">
+      <h2>COLOR KEY</h2>
+      <span class="ph-btns"><button class="mini" data-collapse="legend" title="Collapse this panel">−</button></span>
+    </div>
+    <div class="pbody">
+    <div class="item"><span class="sw" style="background: var(--cyan)"></span>Address: which byte</div>
+    <div class="item"><span class="sw" style="background: var(--orange)"></span>Data: the byte itself</div>
+    <div class="item"><span class="sw" style="background: var(--yellow)"></span>Control: read, write, select</div>
+    <div class="item"><span class="sw" style="background: var(--lime)"></span>Clock</div>
+    <div class="item"><span class="sw" style="background: var(--magenta)"></span>Serial link: bits in a row, as packets</div>
+    <div class="item"><span class="sw" style="background: var(--blue)"></span>Video to the monitor</div>
+    <div class="item"><span class="sw" style="background: #ff3d6e"></span>Standby power (alive even when off)</div>
+    <div class="note">Lit = 1, dark = 0. RAM uses DDR, a parallel bus: four command wires that rest high and pulse
+      low (ACTIVATE a row, then READ or WRITE a column), shared address wires, and 8 data wires.
+      Everything else uses serial pairs, like a real modern PC. Notice the squiggles on the RAM bus: they make every wire the same
+      length so all the bits arrive together. Bits are drawn true to scale (1 unit is about 1 cm):
+      on fast PCIe lanes a bit is about 1 cm long, so several ride a trace at once; on the slow
+      USB and SPI wires one bit is meters long, so the whole wire flips at once. Hover a wire for
+      its numbers.</div>
+    </div>
+  </section>
+
+  <section id="receipt" class="panel" aria-label="What the last action cost">
+    <div class="ph">
+      <h2>RECEIPT</h2>
+      <span class="ph-btns">
+        <button class="mini" id="btn-receipt" title="Start counting from now (for things that happen by themselves, like Snake moving)">count from now</button>
+        <button class="mini" data-collapse="receipt" title="Collapse this panel">−</button>
+      </span>
+    </div>
+    <div class="pbody">
+      <div id="receipt-title">Press a key to see what it costs.</div>
+      <div id="receipt-rows"></div>
+      <div id="receipt-note"></div>
+    </div>
+  </section>
+
+  <section id="tour" class="panel" aria-live="polite">
+    <div class="tour-head">
+      <span id="tour-step"></span>
+      <span class="ph-btns">
+        <label class="tour-opt" title="Freeze the clock at each important moment until you click Continue">
+          <input type="checkbox" id="tour-holds" checked /> Pause at each moment
+        </label>
+        <button id="tour-skip" class="mini">End tour</button>
+      </span>
+    </div>
+    <div id="tour-title"></div>
+    <div id="tour-text"></div>
+    <div id="tour-detail"></div>
+    <div id="tour-hold">
+      <span>Paused so you can read. The right-hand panel shows this tick's packets, decoded.</span>
+      <button id="tour-continue" class="hero">Continue ▸</button>
+    </div>
+  </section>
+
+  <div id="tip" class="panel"><div class="t-title"></div><div class="t-value"></div><div class="t-text"></div></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
