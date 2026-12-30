@@ -436,7 +436,8 @@ function runPsu(dt, running) {
       const lasted = psu.unpluggedFor;
       setPower(false);
       psu.on = false;
-      ui.notice(`The capacitor lasted ${lasted.toFixed(1)} ms. Then the PSU dropped POWER GOOD, and the board reset the CPU while its supply was still clean. Anything not saved to the SSD is gone.`, 'bad');
+      if (!psu.dying) ui.notice('Unplugged before the PSU had finished starting. POWER GOOD never came up, so the PC never really got going.', 'bad');
+      else ui.notice(`The capacitor lasted ${lasted.toFixed(1)} ms. Then the PSU dropped POWER GOOD, and the board reset the CPU while its supply was still clean. Anything not saved to the SSD is gone.`, 'bad');
     }
   }
   if (psu.standby !== standbyShown) showPlug();
