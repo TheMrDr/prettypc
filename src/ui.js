@@ -294,7 +294,14 @@ export class UI {
     } catch {
       layout = null;
     }
-    if (!layout) return;
+    if (!layout) {
+      // First visit: the open color key would cover the controls on a short window, so it starts
+      // collapsed there (a click on + opens it).
+      const room = window.innerHeight - $('#controls').getBoundingClientRect().bottom;
+      const key = $('#legend').offsetHeight; // 0 when the window is too narrow to show it
+      if (key && room < key + 28) this.togglePanel('legend');
+      return;
+    }
     for (const id of layout.collapsed || []) if (document.getElementById(id)) this.togglePanel(id);
     document.body.classList.toggle('clean', !!layout.clean);
     document.body.classList.toggle('hide-cpu', !!layout.hideCpu);
