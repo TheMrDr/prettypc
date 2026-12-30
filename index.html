@@ -160,6 +160,31 @@
     body.holding #tour-hold { display: flex; }
     #tour-continue { font-size: 14px; padding: 6px 16px; }
 
+    /* The "How bits share a wire" explainer (wire-view.js). */
+    #wire { width: min(780px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 16px 20px 18px;
+      color: var(--text); background: #06141c; border: 1px solid rgba(214, 92, 255, 0.55); border-radius: 12px;
+      box-shadow: 0 0 40px rgba(214, 92, 255, 0.2); }
+    #wire::backdrop { background: rgba(0, 4, 8, 0.72); }
+    #wire-step { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--magenta); }
+    #wire h2 { margin: 6px 0 0; font-size: 21px; color: #fff; }
+    #wire p { margin: 6px 0 12px; font-size: 15px; line-height: 1.5; min-height: 6em; }
+    #wire-canvas { display: block; width: 100%; height: 272px; background: #020a0f; border-radius: 8px; }
+    #wire-say { margin: 10px 0; min-height: 2.8em; color: var(--text); }
+    #wire-say b { color: #fff; font-size: 16px; }
+    #wire-say .bad { color: #ff7d95; font-weight: 600; }
+    #wire-controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
+    #wire-controls label { flex: 1 1 200px; font-size: 13px; color: var(--dim); }
+    #wire-controls label b { color: var(--lime); float: right; }
+    #wire-controls input { display: block; width: 100%; margin: 6px 0 0; accent-color: var(--lime); }
+    #wire.tickets #wire-controls { visibility: hidden; }
+    #wire-nav { position: sticky; bottom: -18px; margin: 6px -20px -18px; padding: 8px 20px 18px; background: #06141c; }
+    @media (max-width: 600px) {
+      #wire p { min-height: 0; }
+      #wire.tickets #wire-controls { display: none; }
+    }
+    #wire button { min-height: 34px; }
+    #wire button:disabled { opacity: 0.35; cursor: default; }
+
     #tip { position: fixed; display: none; max-width: 320px; padding: 10px 12px; pointer-events: none; z-index: 10; }
     #tip .t-title { font-weight: 600; color: #fff; }
     #tip .t-value { font: 12px var(--mono); color: var(--lime); margin-top: 2px; }
@@ -224,6 +249,9 @@
     <div class="row">
       <button id="btn-tour-save" class="hero" title="Alt+L: follow the typewriter's text from the screen into the SSD's flash cells">Tour: saving to flash</button>
       <button id="btn-tour-boot" class="hero" title="Alt+W: press the power button and follow the very first question the CPU asks, hop by hop, then POST and boot">Tour: power on &amp; POST</button>
+    </div>
+    <div class="row">
+      <button id="btn-wire" class="hero" title="Alt+5: how several clock ticks fit on one wire, and why they don't cancel out">How bits share a wire</button>
     </div>
     <div class="row">
       <button id="btn-inside" class="hero" title="Alt+I: fly into the CPU and watch its registers, ALU, and internal buses">Inside the CPU</button>

@@ -22,6 +22,7 @@ import { Sound } from './audio.js';
 import { Scanout, sliceInfo, SLICES_PER_TICK } from './gpu.js';
 import { PowerModel, POWER_UP, STAGE, PLL_MULT } from './power.js';
 import { PAD_KEYS, CODE_TO_USAGE, SHIFT, keyForChar } from './usb.js';
+import { buildWireView } from './wire-view.js';
 import { autopilotKey, snakeHead } from './autopilot.js';
 
 const CPU_CENTER = new THREE.Vector3(-2, 0.27, -3);
@@ -255,6 +256,9 @@ const ui = new UI(machine, {
   lookInsideRam() {
     const at = flight && flight.ram !== undefined ? flight.ram : board.ramInside.inView(camera.position, controls.target);
     flyToRamChip(at < 0 ? 0 : (at + 1) % 9);
+  },
+  explainWire() {
+    wireView.open();
   },
   lookInsideVrm() {
     flyToPart('vrmPhase');
@@ -610,6 +614,7 @@ const SHORTCUTS = {
   KeyR: () => ui.h.lookInsideRam(),
   Digit6: () => ui.h.lookInside6502(),
   Digit1: () => ui.h.lookInsideVrm(),
+  Digit5: () => ui.h.explainWire(),
   Digit2: () => ui.h.lookInsideFet(),
   KeyB: () => ui.h.lookInsideBios(),
   KeyK: () => ui.h.lookInsideChipset(),
@@ -629,7 +634,12 @@ const SHORTCUTS = {
   KeyV: () => ui.toggleClean(),
   KeyC: () => continueTour(),
 };
+// The explainer about wires is its own small page over this one. #wire in the address opens it.
+const wireView = buildWireView();
+if (location.hash === '#wire') wireView.open();
+
 window.addEventListener('keydown', (e) => {
+  if (wireView.isOpen()) return; // its keys are its own, not the toy PC's
   if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
   if (e.altKey && SHORTCUTS[e.code]) {
     e.preventDefault();
